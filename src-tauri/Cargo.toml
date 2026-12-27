@@ -1,6 +1,6 @@
 [package]
 name = "bighead-mods"
-version = "0.1.0"
+version = "0.2.0"
 description = "BigHeadMods - MOD manager"
 edition = "2021"
 rust-version = "1.77"
@@ -14,5 +14,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "socks", "blocking"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+walkdir = "2"
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }

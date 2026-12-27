@@ -1,0 +1,724 @@
+use regex::Regex;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
+use zip::ZipArchive;
+
+use crate::config::{norm_rel, v_str, STATE_FILE};
+use crate::net::{blocking_client, download_to_file, latest_release_blocking};
+
+pub fn order_mods(mods: &Value) -> Vec<Value> {
+    let arr = mods.as_array().cloned().unwrap_or_default();
+    let by_id: HashMap<String, Value> = arr
+        .iter()
+        .map(|m| (v_str(m, "id").to_string(), m.clone()))
+        .collect();
+    let mut done: HashSet<String> = HashSet::new();
+    let mut out: Vec<Value> = Vec::new();
+
+    fn visit(mid: &str, by_id: &HashMap<String, Value>, done: &mut HashSet<String>, out: &mut Vec<Value>) {
+        if done.contains(mid) {
+            return;
+        }
+        if let Some(m) = by_id.get(mid) {
+            if let Some(reqs) = m.get("requires").and_then(|r| r.as_array()) {
+                for r in reqs {
+                    if let Some(d) = r.as_str() {
+                        if by_id.contains_key(d) {
+                            visit(d, by_id, done, out);
+                        }
+                    }
+                }
+            }
+            done.insert(mid.to_string());
+            out.push(m.clone());
+        }
+    }
+
+    for m in &arr {
+        let id = v_str(m, "id");
+        if !id.is_empty() {
+            visit(id, &by_id, &mut done, &mut out);
+        }
+    }
+    out
+}
+
+fn wildcard_match(text: &str, pattern: &str) -> bool {
+    // classic two-pointer wildcard match supporting * and ?
+    let t: Vec<char> = text.chars().collect();
+    let p: Vec<char> = pattern.chars().collect();
+    let (mut i, mut j) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while i < t.len() {
+        if j < p.len() && (p[j] == '?' || p[j] == t[i]) {
+            i += 1;
+            j += 1;
+        } else if j < p.len() && p[j] == '*' {
+            star = Some(j);
+            j += 1;
+            mark = i;
+        } else if let Some(s) = star {
+            j = s + 1;
+            mark += 1;
+            i = mark;
+        } else {
+            return false;
+        }
+    }
+    while j < p.len() && p[j] == '*' {
+        j += 1;
+    }
+    j == p.len()
+}
+
+fn filter_excluded(rel: &str, exclude: &[String]) -> bool {
+    let base = rel.rsplit('/').next().unwrap_or(rel);
+    !exclude
+        .iter()
+        .any(|pat| wildcard_match(rel, pat) || wildcard_match(base, pat))
+}
+
+fn extract_zip(
+    src: &Path,
+    tmp: &Path,
+    strip_root: &str,
+    exclude: &[String],
+    only: Option<&Vec<String>>,
+    subpath: &str,
+    dest_dir: &str,
+) -> Result<(), String> {
+    fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
+    let file = fs::File::open(src).map_err(|e| format!("打开压缩包失败 {}: {e}", src.display()))?;
+    let mut zf = ZipArchive::new(file).map_err(|e| format!("读取 ZIP 失败: {e}"))?;
+
+    let mut names: Vec<String> = Vec::new();
+    for i in 0..zf.len() {
+        if let Ok(entry) = zf.by_index(i) {
+            if !entry.is_dir() && !entry.name().ends_with('/') {
+                let clean = norm_rel(entry.name());
+                if clean.split('/').any(|seg| seg == "..") {
+                    continue;
+                }
+                names.push(clean);
+            }
+        }
+    }
+
+    let mut prefix = String::new();
+    if subpath.is_empty() {
+        if strip_root == "auto" {
+            let mut top_dirs = HashSet::new();
+            for n in &names {
+                let parts: Vec<&str> = n.split('/').collect();
+                top_dirs.insert(if parts.len() > 1 { parts[0] } else { "" });
+            }
+            let only_top = if top_dirs.len() == 1 && !top_dirs.contains("") {
+                top_dirs.iter().next().copied().unwrap_or("")
+            } else {
+                ""
+            };
+            prefix = if only_top.is_empty() || only_top == "plugins" || only_top == "mods" {
+                String::new()
+            } else {
+                format!("{only_top}/")
+            };
+        } else if !strip_root.is_empty() {
+            prefix = format!("{}/", strip_root.trim_end_matches('/'));
+        }
+    }
+
+    for i in 0..zf.len() {
+        let mut entry = zf.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() || entry.name().ends_with('/') {
+            continue;
+        }
+        let clean = norm_rel(entry.name());
+        if clean.split('/').any(|seg| seg == "..") {
+            continue;
+        }
+        let out_path = tmp.join(&clean);
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out = fs::File::create(&out_path).map_err(|e| format!("解压写入失败: {e}"))?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| format!("解压数据失败: {e}"))?;
+    }
+
+    let mut to_move: Vec<(PathBuf, String)> = Vec::new();
+    for entry in WalkDir::new(tmp).into_iter().filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel_from_tmp = norm_rel(
+            &entry
+                .path()
+                .strip_prefix(tmp)
+                .unwrap_or(entry.path())
+                .to_string_lossy(),
+        );
+        let mut rel = if !subpath.is_empty() {
+            let marker = format!("/{}/", subpath.trim_matches('/'));
+            let nn = format!("/{rel_from_tmp}");
+            if let Some(idx) = nn.find(&marker) {
+                nn[idx + marker.len()..].to_string()
+            } else {
+                continue;
+            }
+        } else {
+            let candidate = if !prefix.is_empty() {
+                if let Some(stripped) = rel_from_tmp.strip_prefix(&prefix) {
+                    stripped.to_string()
+                } else {
+                    continue;
+                }
+            } else {
+                rel_from_tmp.clone()
+            };
+            if candidate.is_empty() {
+                continue;
+            }
+            candidate
+        };
+        if let Some(o) = only {
+            if !o.iter().any(|x| x == &rel) {
+                continue;
+            }
+        }
+        if !dest_dir.is_empty() {
+            rel = norm_rel(&format!("{}/{}", dest_dir.trim_end_matches('/'), rel));
+        }
+        if !rel.is_empty() && filter_excluded(&rel, exclude) {
+            to_move.push((entry.path().to_path_buf(), rel));
+        }
+    }
+
+    let tmp2 = tmp.with_file_name(format!(
+        "{}-out",
+        tmp.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    if tmp2.exists() {
+        let _ = fs::remove_dir_all(&tmp2);
+    }
+    for (src_p, rel) in &to_move {
+        let out = tmp2.join(rel);
+        if let Some(parent) = out.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::rename(src_p, &out).or_else(|_| fs::copy(src_p, &out).map(|_| ())).map_err(|e| {
+            format!("整理解压文件失败 {}: {e}", rel)
+        })?;
+    }
+    let _ = fs::remove_dir_all(tmp);
+    fs::rename(&tmp2, tmp).map_err(|e| format!("重命名临时目录失败: {e}"))?;
+    Ok(())
+}
+
+fn copy_dir_filtered(src: &Path, dst: &Path, strip_root: &str, exclude: &[String]) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in WalkDir::new(src).into_iter().filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel_raw = norm_rel(
+            &entry
+                .path()
+                .strip_prefix(src)
+                .unwrap_or(entry.path())
+                .to_string_lossy(),
+        );
+        let mut rel = rel_raw.clone();
+        if !strip_root.is_empty() && strip_root != "auto" {
+            let prefix = format!("{}/", strip_root.trim_end_matches('/'));
+            if let Some(stripped) = rel.strip_prefix(&prefix) {
+                rel = norm_rel(stripped);
+            }
+        }
+        if filter_excluded(&rel, exclude) {
+            let out = dst.join(&rel);
+            if let Some(parent) = out.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::copy(entry.path(), &out).map_err(|e| format!("复制本地包文件失败 {rel}: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_tree(tmp: &Path, target: &Path, preserve: &HashSet<String>) -> Result<Vec<String>, String> {
+    let mut written = Vec::new();
+    for entry in WalkDir::new(tmp).into_iter().filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = norm_rel(
+            &entry
+                .path()
+                .strip_prefix(tmp)
+                .unwrap_or(entry.path())
+                .to_string_lossy(),
+        );
+        let dst = target.join(&rel);
+        if preserve.contains(&rel) && dst.exists() {
+            continue;
+        }
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::copy(entry.path(), &dst).map_err(|e| format!("写入 {} 失败: {e}", dst.display()))?;
+        written.push(rel);
+    }
+    written.sort();
+    Ok(written)
+}
+
+fn set_ini(path: &Path, values: &serde_json::Map<String, Value>) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let existing = if path.exists() {
+        fs::read_to_string(path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut remaining: Vec<(String, String)> = values
+        .iter()
+        .map(|(k, v)| {
+            let vs = v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string());
+            (k.clone(), vs)
+        })
+        .collect();
+
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in existing.lines() {
+        let s = line.trim();
+        let mut handled = false;
+        if !s.is_empty() && !s.starts_with('#') && !s.starts_with(';') && s.contains('=') {
+            if let Some((k, _)) = s.split_once('=') {
+                let key = k.trim();
+                if let Some(pos) = remaining.iter().position(|(rk, _)| rk == key) {
+                    let (_, val) = remaining.remove(pos);
+                    out_lines.push(format!("{key}={val}"));
+                    handled = true;
+                }
+            }
+        }
+        if !handled {
+            out_lines.push(line.to_string());
+        }
+    }
+    for (k, v) in remaining {
+        out_lines.push(format!("{k}={v}"));
+    }
+    let text = format!("{}\n", out_lines.join("\n"));
+    let _ = fs::write(path, text);
+}
+
+pub fn sha256_of(p: &Path) -> Result<String, String> {
+    let mut f = fs::File::open(p).map_err(|e| format!("无法读取文件计算哈希: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub fn effective_entry_blocking(entry: &Value, dl_client: &reqwest::blocking::Client) -> Result<Value, String> {
+    if entry.get("repo").is_some() || entry.get("release_api").is_some() {
+        let rel = latest_release_blocking(dl_client, entry)?;
+        let mut e = entry.clone();
+        if let Some(obj) = e.as_object_mut() {
+            obj.insert("version".into(), rel["version"].clone());
+            obj.insert("url".into(), rel["url"].clone());
+            match rel.get("sha256").and_then(|s| s.as_str()) {
+                Some(s) if !s.is_empty() => {
+                    obj.insert("sha256".into(), Value::String(s.to_string()));
+                }
+                _ => {
+                    obj.remove("sha256");
+                }
+            }
+        }
+        return Ok(e);
+    }
+    Ok(entry.clone())
+}
+
+fn resolve_source(
+    entry: &Value,
+    base_dir: &Path,
+    packages_dir: Option<&Path>,
+    cache_dir: &Path,
+    dl_client: &reqwest::blocking::Client,
+) -> Result<PathBuf, String> {
+    let version = entry.get("version").map(|v| v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+    let url = v_str(entry, "url");
+    let id = v_str(entry, "id");
+    if !url.is_empty() {
+        let sha = v_str(entry, "sha256");
+        let tag = if sha.len() >= 12 {
+            sha[..12].to_string()
+        } else {
+            let mut h = Sha256::new();
+            h.update(url.as_bytes());
+            hex::encode(h.finalize())[..12].to_string()
+        };
+        let ext = if entry.get("ext").is_some() {
+            v_str(entry, "ext").to_string()
+        } else if v_str(entry, "type") != "file" {
+            ".zip".to_string()
+        } else {
+            ".bin".to_string()
+        };
+        let dst = cache_dir.join(format!("{id}-{version}-{tag}{ext}"));
+        if !dst.exists() {
+            download_to_file(dl_client, url, &dst)?;
+        }
+        return Ok(dst);
+    }
+    let path_str = v_str(entry, "path");
+    if !path_str.is_empty() {
+        let p = PathBuf::from(path_str);
+        let full = if p.is_absolute() {
+            p
+        } else {
+            let base = packages_dir.unwrap_or(base_dir);
+            base.join(p)
+        };
+        if !full.exists() {
+            return Err(format!("本地包不存在: {}", full.display()));
+        }
+        return Ok(full);
+    }
+    Err(format!("{id}: 缺少 url 或 path"))
+}
+
+fn install_one(
+    orig_entry: &Value,
+    target: &Path,
+    state: &mut Value,
+    overrides: &HashMap<String, String>,
+    base_dir: &Path,
+    proxy: &str,
+    force: bool,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let mid = v_str(orig_entry, "id").to_string();
+    let entry0 = crate::config::effective_local_entry(orig_entry, overrides);
+    let typ = v_str(&entry0, "type").to_string();
+    let dl_client = blocking_client(proxy)?;
+
+    let prev = state.get(&mid).cloned();
+    let entry = if !v_str(&entry0, "path").is_empty() && overrides.get(&mid).map(|s| !s.is_empty()).unwrap_or(false) {
+        entry0.clone()
+    } else {
+        effective_entry_blocking(&entry0, &dl_client).map_err(|e| format!("{e}"))?
+    };
+    if entry.get("repo").is_some() || entry.get("release_api").is_some() || (entry0.get("repo").is_some() || entry0.get("release_api").is_some()) {
+        log(format!("[最新] {mid} 线上版本 {}", v_str(&entry, "version")));
+    }
+
+    let version = v_str(&entry, "version").to_string();
+    let prev_ver = prev.as_ref().and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
+    let prev_type = prev.as_ref().and_then(|p| p.get("type")).and_then(|v| v.as_str()).unwrap_or("");
+    if !force && !version.is_empty() && prev_ver == version && prev_type == typ {
+        log(format!("[跳过] {mid} ({version}) 已是最新"));
+        return Ok(());
+    }
+
+    log(format!("[处理] {mid} -> {version}"));
+    let cache_dir = target.join(".mod-pack-cache");
+    let src = resolve_source(&entry, base_dir, None, &cache_dir, &dl_client)?;
+
+    let want_sha = v_str(&entry, "sha256");
+    if !want_sha.is_empty() {
+        if !src.is_file() {
+            return Err(format!("{mid}: 文件夹源不支持 sha256 校验"));
+        }
+        let got = sha256_of(&src)?;
+        if !got.eq_ignore_ascii_case(want_sha) {
+            return Err(format!(
+                "{mid}: SHA-256 不匹配 (期望 {}..., 实际 {}...)",
+                &want_sha[..want_sha.len().min(12)],
+                &got[..got.len().min(12)]
+            ));
+        }
+    }
+
+    let temp_root = std::env::temp_dir().join(format!("bhm-{}-{}", std::process::id(), mid));
+    let _ = fs::remove_dir_all(&temp_root);
+    fs::create_dir_all(&temp_root).map_err(|e| e.to_string())?;
+
+    let written_res: Result<Vec<String>, String> = (|| -> Result<Vec<String>, String> {
+        if typ == "installer" {
+            let ex_dir = temp_root.join("a");
+            let excl: Vec<String> = Vec::new();
+            extract_zip(&src, &ex_dir, "auto", &excl, None, "", "")?;
+            let installer_name = v_str(&entry, "installer");
+            let mut found: Option<PathBuf> = None;
+            for entry in WalkDir::new(&ex_dir).into_iter().filter_map(|e| e.ok()) {
+                if entry.file_name().to_string_lossy() == installer_name {
+                    found = Some(entry.path().to_path_buf());
+                    break;
+                }
+            }
+            let inst_path = found.ok_or_else(|| format!("包内找不到安装器: {installer_name}"))?;
+            let mut args: Vec<String> = entry
+                .get("installer_args")
+                .and_then(|a| a.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+            args.push(target.to_string_lossy().to_string());
+
+            #[cfg(windows)]
+            use std::os::windows::process::CommandExt;
+            let lower = inst_path.to_string_lossy().to_lowercase();
+            let mut cmd = if lower.ends_with(".cmd") || lower.ends_with(".bat") {
+                let mut c = std::process::Command::new("cmd");
+                c.arg("/c").arg(&inst_path);
+                c
+            } else {
+                std::process::Command::new(&inst_path)
+            };
+            cmd.args(&args)
+                .current_dir(inst_path.parent().unwrap_or(&ex_dir))
+                .creation_flags(0x08000000);
+            let out = cmd.output().map_err(|e| format!("启动安装器失败: {e}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                return Err(format!(
+                    "安装器返回码 {:?}: {}",
+                    out.status.code(),
+                    format!("{}{}", stdout, stderr).chars().take(400).collect::<String>()
+                ));
+            }
+            return Ok(Vec::new());
+        } else if typ == "zip" {
+            let tmp = temp_root.join("ex");
+            fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+            let exclude: Vec<String> = entry
+                .get("exclude")
+                .and_then(|a| a.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+            let only: Option<Vec<String>> = entry.get("only").and_then(|o| {
+                o.as_array().map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+            });
+            let strip_root = if entry.get("strip_root").is_some() {
+                v_str(&entry, "strip_root")
+            } else {
+                "auto"
+            };
+            if src.is_dir() {
+                copy_dir_filtered(&src, &tmp, strip_root, &exclude)?;
+            } else {
+                extract_zip(
+                    &src,
+                    &tmp,
+                    strip_root,
+                    &exclude,
+                    only.as_ref(),
+                    v_str(&entry, "subpath"),
+                    v_str(&entry, "dest_dir"),
+                )?;
+            }
+
+            if let Some(moves) = entry.get("moves").and_then(|m| m.as_array()) {
+                for mv in moves {
+                    let when_missing = v_str(mv, "when_missing");
+                    if !when_missing.is_empty() && target.join(norm_rel(when_missing)).exists() {
+                        continue;
+                    }
+                    let from_rel = norm_rel(v_str(mv, "from"));
+                    let to_rel = norm_rel(v_str(mv, "to"));
+                    let fsrc = tmp.join(&from_rel);
+                    let fdst = tmp.join(&to_rel);
+                    if fsrc.exists() {
+                        if fdst.exists() {
+                            if fdst.is_dir() {
+                                let _ = fs::remove_dir_all(&fdst);
+                            } else {
+                                let _ = fs::remove_file(&fdst);
+                            }
+                        }
+                        if let Some(parent) = fdst.parent() {
+                            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        }
+                        fs::rename(&fsrc, &fdst).map_err(|e| format!("移动 {from_rel} 失败: {e}"))?;
+                    }
+                }
+            }
+
+            let preserve: HashSet<String> = entry
+                .get("preserve")
+                .and_then(|p| p.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| norm_rel(s))).collect())
+                .unwrap_or_default();
+            let w = write_tree(&tmp, target, &preserve)?;
+
+            if let Some(old_files) = prev.as_ref().and_then(|p| p.get("files")).and_then(|f| f.as_array()) {
+                for of in old_files {
+                    if let Some(rel) = of.as_str() {
+                        if !w.iter().any(|x| x == rel) {
+                            let op = target.join(norm_rel(rel));
+                            if op.is_file() {
+                                let _ = fs::remove_file(op);
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(w);
+        } else if typ == "file" {
+            let dest = norm_rel(v_str(&entry, "dest"));
+            let dst = target.join(&dest);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::copy(&src, &dst).map_err(|e| format!("复制文件失败: {e}"))?;
+            return Ok(vec![dest]);
+        }
+        Err(format!("未知 type: {typ}"))
+    })();
+
+    let written = match written_res {
+        Ok(w) => {
+            let _ = fs::remove_dir_all(&temp_root);
+            w
+        }
+        Err(e) => {
+            let _ = fs::remove_dir_all(&temp_root);
+            return Err(e);
+        }
+    };
+
+    if let Some(ini) = entry.get("ini").and_then(|i| i.as_object()) {
+        for (rel, kv) in ini {
+            if let Some(map) = kv.as_object() {
+                set_ini(&target.join(norm_rel(rel)), map);
+            }
+        }
+    }
+
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert(
+            mid.clone(),
+            json!({
+                "version": version,
+                "type": typ,
+                "files": written,
+            }),
+        );
+    }
+    save_state_to(target, state);
+    Ok(())
+}
+
+fn save_state_to(target: &Path, state: &Value) {
+    if let Ok(text) = serde_json::to_string_pretty(state) {
+        let _ = fs::write(target.join(STATE_FILE), format!("{text}\n"));
+    }
+}
+
+pub fn run_install_sync(
+    manifest: &Value,
+    target: &Path,
+    base_dir: &Path,
+    ids: &[String],
+    overrides: &HashMap<String, String>,
+    proxy: &str,
+    force: bool,
+    log: &dyn Fn(String),
+) -> (usize, usize, String) {
+    let mods = order_mods(manifest.get("mods").unwrap_or(&Value::Null));
+    let only: HashSet<String> = ids.iter().cloned().collect();
+    let mut state = crate::config::load_state(target);
+    let mut ok_count = 0usize;
+    let mut failed: Vec<String> = Vec::new();
+
+    for entry in &mods {
+        let mid = v_str(entry, "id");
+        if !only.is_empty() && !only.contains(mid) {
+            continue;
+        }
+        match install_one(entry, target, &mut state, overrides, base_dir, proxy, force, log) {
+            Ok(()) => ok_count += 1,
+            Err(e) => {
+                log(format!("[失败] {mid}: {e}"));
+                failed.push(mid.to_string());
+            }
+        }
+    }
+    let summary = if failed.is_empty() {
+        format!("全部完成：成功 {ok_count} 项，失败 0 项")
+    } else {
+        format!("完成：成功 {ok_count} 项，失败 {} 项 ({})", failed.len(), failed.join(", "))
+    };
+    (ok_count, failed.len(), summary)
+}
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_install_modmee_zh_and_allgarages() {
+        let sandbox = PathBuf::from(r"C:\work\sandbox-bhm-test\target");
+        let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-test");
+        fs::create_dir_all(&sandbox).unwrap();
+
+        // read local copy of manifest (same content as jsDelivr one)
+        let text = fs::read_to_string(r"C:\work\bighead-mods\manifest.json").unwrap();
+        let manifest: Value = serde_json::from_str(&text).unwrap();
+
+        let ids = vec!["modmee".to_string(), "modmee-zh-cn".to_string(), "allgarages99".to_string()];
+        let overrides = HashMap::new();
+        let base_dir = PathBuf::from(r"C:\work\bighead-mods");
+        let proxy = "socks5://127.0.0.1:3067";
+
+        let (ok_count, fail_count, summary) = run_install_sync(
+            &manifest,
+            &sandbox,
+            &base_dir,
+            &ids,
+            &overrides,
+            proxy,
+            true,
+            &|m| println!("LOG: {m}"),
+        );
+        println!("SUMMARY: {summary}");
+        assert_eq!(fail_count, 0, "install had failures");
+        assert_eq!(ok_count, 3);
+
+        assert!(sandbox.join("plugins/modmee.asi").is_file(), "missing plugins/modmee.asi");
+        assert!(sandbox.join("plugins/modmee_core/modmee_core.dll").is_file(), "missing modmee_core.dll");
+        assert!(sandbox.join("plugins/modmee_language.zh-CN.tsv").is_file(), "missing zh-CN.tsv");
+        assert!(sandbox.join("plugins/AllGarages99.asi").is_file(), "missing plugins/AllGarages99.asi");
+        assert!(!sandbox.join("AllGarages99.asi").exists(), "AllGarages99.asi wrongly placed in root");
+
+        let ini = fs::read_to_string(sandbox.join("plugins/modmee.ini")).unwrap();
+        assert!(ini.contains("language=zh-CN"), "ini missing language=zh-CN: {ini}");
+        assert!(ini.contains("lock_leave_front=1"), "ini missing lock_leave_front=1");
+
+        // verify local version detection on freshly installed sandbox
+        let mods = manifest["mods"].as_array().unwrap();
+        let st = crate::config::load_state(&sandbox);
+        let versions = crate::detect::detect_local_versions(mods, &sandbox, &st);
+        println!("detected sandbox versions: {versions:?}");
+        assert_eq!(versions.get("modmee-zh-cn").map(String::as_str), Some("2641"));
+        assert_eq!(versions.get("allgarages99").map(String::as_str), Some("v1.0.4"));
+
+        let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-test");
+        println!("SANDBOX E2E TEST PASSED AND CLEANED");
+    }
+}

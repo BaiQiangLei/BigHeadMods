@@ -8,11 +8,11 @@
   <body>
     <div id="app">
       <header class="topbar" id="topbar">
-        <div class="brand" id="drag-left">
+        <div class="brand">
           <img class="brand-logo" id="brand-logo" alt="" />
           <span class="brand-name">BigHeadMods</span>
         </div>
-        <nav class="nav-pill" id="nav-pill">
+        <nav class="nav-pill">
           <button class="nav-btn active" data-tab="mods" id="tab-mods">模组管理</button>
           <button class="nav-btn" data-tab="help" id="tab-help">使用说明</button>
         </nav>
@@ -40,7 +40,7 @@
             <label class="lbl">代理(可选)</label>
             <input id="input-proxy" class="input proxy" placeholder="socks5://127.0.0.1:3067 或 http://127.0.0.1:7890" />
             <label class="lbl sub-lbl">清单地址</label>
-            <input id="input-manifest" class="input" placeholder="留空用默认官方清单，可填 OSS 直链" />
+            <input id="input-manifest" class="input" placeholder="留空用默认官方清单，可填 OSS 直链或本地 json" />
             <button class="btn btn-pink" id="btn-refresh-ver">刷新版本</button>
           </div>
         </section>
@@ -71,6 +71,17 @@
           <div class="list-head" id="list-head"></div>
           <div class="list-body" id="list-body"></div>
         </section>
+
+        <section class="log-card" id="log-card">
+          <div class="log-head">
+            <span>安装 / 运行日志</span>
+            <div class="log-head-right">
+              <button class="log-link" id="btn-log-clear">清空</button>
+              <button class="log-link" id="btn-log-toggle">收起</button>
+            </div>
+          </div>
+          <div class="log-body" id="log-body"></div>
+        </section>
       </main>
 
       <main id="view-help" class="view hidden">
@@ -80,26 +91,42 @@
           <h3>1. 下载地址</h3>
           <p>GitHub 官方（需梯子）：VISE（letilav0/VISE）、Modmee（Modmee/modmee-character-editor）、AllGarages99（psd8p9czyk-lang/AllGarages99）。</p>
           <p>无梯子网盘：夸克 https://pan.quark.cn/s/6b325a82ff07 ｜ 百度 https://pan.baidu.com/s/15DcWQXdgQz46r7gYwByDjQ （提取码 <code>mv8k</code>）</p>
-          <h3>2. VISE</h3>
-          <p>完整解压后运行里面的 Install 安装程序 → 输入 <code>1</code> 安装 → 选择你正在用的启动器对应数字 → 启动器目录生成插件目录。</p>
-          <h3>3. Modmee</h3>
-          <p>解压 ZIP，仅合并 <code>payload\editor\plugins</code> 内的文件到启动器对应 <code>plugins</code> 文件夹（合并，不要整个替换删除原目录，别多套一层 plugins）。</p>
-          <h3>4. AllGarages99 与自检</h3>
-          <p>将 AllGarages99 插件放入 <code>plugins</code>。装完检查：<code>plugins</code> 下 <code>modmee.asi</code> 与 <code>vise-menu.asi</code> 并排存在，且 <code>plugins\modmee_core\modmee_core.dll</code> 存在。</p>
-          <p class="muted">提示：本界面为 Tauri 2 新版 UI 壳预览，安装/版本查询后端逻辑正在按模块接入中。</p>
+          <h3>2. 自动安装（本工具）</h3>
+          <p>1) 「安装目录」选你的启动器所在文件夹（如含 vodka-continued.exe 的文件夹）。<br/>
+             2) 勾选要装的 Mod（VISE 会先自动静默安装好脚手架）。无梯子时填上方「代理」（如 socks5://127.0.0.1:3067）。<br/>
+             3) VISF-Port 默认使用本地包 <code>packages/visf-port-1.0.0.zip</code>；没有该文件可选中它后点「指定本地包…」选你的压缩包。</p>
+          <h3>3. 手动安装备用流程</h3>
+          <p><strong>VISE：</strong>完整解压后运行 Install 安装程序 → 输入 <code>1</code> → 选启动器对应数字。<br/>
+             <strong>Modmee：</strong>仅合并解压出的 <code>payload\editor\plugins</code> 内容到启动器对应 <code>plugins</code> 文件夹（合并，别整套替换，别多套一层 plugins）。</p>
+          <h3>4. 装完自检</h3>
+          <p><code>plugins</code> 下 <code>modmee.asi</code> 与 <code>vise-menu.asi</code> 并排存在，且 <code>plugins\modmee_core\modmee_core.dll</code> 存在。</p>
+          <h3>5. 筛选与快捷键</h3>
+          <p>单击勾选框或双击行切换勾选；单击行选中（Ctrl 多选），选中后可按空格批量切换勾选或「指定本地包…」/「清除覆盖」。「强制重装」勾选后会忽略“已是最新”强制覆盖安装（仍保留你的自定义 ini 配置）。</p>
         </section>
       </main>
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.1.0</span>
-          <span class="status-text" id="status-text">就绪 · Tauri 界面预览</span>
+          <span class="ver-badge" id="ver-badge">v0.2.0</span>
+          <span class="status-text" id="status-text">就绪</span>
         </div>
         <div class="status-right">
           <button class="btn btn-dark btn-lg" id="btn-install-checked">安装勾选项</button>
           <button class="btn btn-pink btn-lg" id="btn-install-main">▶  安装/更新选中</button>
         </div>
       </footer>
+
+      <div class="modal-mask hidden" id="local-modal">
+        <div class="modal-card">
+          <h3>指定本地包</h3>
+          <p id="local-modal-target">为选中项选择本地压缩包或解压后的文件夹</p>
+          <div class="modal-actions">
+            <button class="btn btn-pink" id="modal-pick-zip">选择 ZIP 压缩包…</button>
+            <button class="btn btn-dark" id="modal-pick-dir">选择本地文件夹…</button>
+            <button class="btn btn-dark" id="modal-cancel">取消</button>
+          </div>
+        </div>
+      </div>
 
       <div class="resize-grip" id="resize-grip" title="拖动调整窗口大小"></div>
     </div>
