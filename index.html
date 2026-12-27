@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BigHeadMods</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar" id="topbar">
+        <div class="brand" id="drag-left">
+          <img class="brand-logo" id="brand-logo" alt="" />
+          <span class="brand-name">BigHeadMods</span>
+        </div>
+        <nav class="nav-pill" id="nav-pill">
+          <button class="nav-btn active" data-tab="mods" id="tab-mods">模组管理</button>
+          <button class="nav-btn" data-tab="help" id="tab-help">使用说明</button>
+        </nav>
+        <div class="win-ctrl">
+          <button class="win-btn" id="btn-min" title="最小化" aria-label="最小化">
+            <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2.2" y1="6" x2="9.8" y2="6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </button>
+          <button class="win-btn" id="btn-max" title="最大化" aria-label="最大化">
+            <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.7" y="2.7" width="6.6" height="6.6" rx="0.8" stroke="currentColor" stroke-width="1.15" fill="none"/></svg>
+          </button>
+          <button class="win-btn close" id="btn-close" title="关闭" aria-label="关闭">
+            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.6 2.6 L9.4 9.4 M9.4 2.6 L2.6 9.4" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" fill="none"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="view-mods" class="view">
+        <section class="card path-card">
+          <div class="row">
+            <label class="lbl">安装目录</label>
+            <input id="input-target" class="input" placeholder="选择启动器所在文件夹，如 C:\game\gta6\vodka-continued-win64-1.0.2" />
+            <button class="btn btn-dark" id="btn-browse">浏览…</button>
+          </div>
+          <div class="row">
+            <label class="lbl">代理(可选)</label>
+            <input id="input-proxy" class="input proxy" placeholder="socks5://127.0.0.1:3067 或 http://127.0.0.1:7890" />
+            <label class="lbl sub-lbl">清单地址</label>
+            <input id="input-manifest" class="input" placeholder="留空用默认官方清单，可填 OSS 直链" />
+            <button class="btn btn-pink" id="btn-refresh-ver">刷新版本</button>
+          </div>
+        </section>
+
+        <section class="filter-bar">
+          <div class="filters" id="filters">
+            <button class="filter-btn active" data-filter="全部">全部</button>
+            <button class="filter-btn" data-filter="已勾选">已勾选</button>
+            <button class="filter-btn" data-filter="可更新">可更新</button>
+          </div>
+          <button class="btn btn-dark btn-sm" id="btn-refresh-list">刷新清单</button>
+        </section>
+
+        <section class="toolbar">
+          <div class="tool-left">
+            <button class="btn btn-pill" id="btn-check-all">全选</button>
+            <button class="btn btn-pill" id="btn-uncheck-all">全不选</button>
+            <button class="btn btn-pill" id="btn-local-pkg">指定本地包…</button>
+            <button class="btn btn-pill" id="btn-clear-override">清除覆盖</button>
+          </div>
+          <label class="switch-label">
+            <span class="switch" id="switch-force"><span class="knob"></span></span>
+            <span>强制重装</span>
+          </label>
+        </section>
+
+        <section class="list-wrap" id="list-wrap">
+          <div class="list-head" id="list-head"></div>
+          <div class="list-body" id="list-body"></div>
+        </section>
+      </main>
+
+      <main id="view-help" class="view hidden">
+        <section class="card help-card">
+          <h2>BigHeadMods 使用说明</h2>
+          <p><strong>安装顺序：VISE → Modmee → AllGarages99（全程先退出游戏与启动器）</strong></p>
+          <h3>1. 下载地址</h3>
+          <p>GitHub 官方（需梯子）：VISE（letilav0/VISE）、Modmee（Modmee/modmee-character-editor）、AllGarages99（psd8p9czyk-lang/AllGarages99）。</p>
+          <p>无梯子网盘：夸克 https://pan.quark.cn/s/6b325a82ff07 ｜ 百度 https://pan.baidu.com/s/15DcWQXdgQz46r7gYwByDjQ （提取码 <code>mv8k</code>）</p>
+          <h3>2. VISE</h3>
+          <p>完整解压后运行里面的 Install 安装程序 → 输入 <code>1</code> 安装 → 选择你正在用的启动器对应数字 → 启动器目录生成插件目录。</p>
+          <h3>3. Modmee</h3>
+          <p>解压 ZIP，仅合并 <code>payload\editor\plugins</code> 内的文件到启动器对应 <code>plugins</code> 文件夹（合并，不要整个替换删除原目录，别多套一层 plugins）。</p>
+          <h3>4. AllGarages99 与自检</h3>
+          <p>将 AllGarages99 插件放入 <code>plugins</code>。装完检查：<code>plugins</code> 下 <code>modmee.asi</code> 与 <code>vise-menu.asi</code> 并排存在，且 <code>plugins\modmee_core\modmee_core.dll</code> 存在。</p>
+          <p class="muted">提示：本界面为 Tauri 2 新版 UI 壳预览，安装/版本查询后端逻辑正在按模块接入中。</p>
+        </section>
+      </main>
+
+      <footer class="bottombar">
+        <div class="status-left">
+          <span class="ver-badge" id="ver-badge">v0.1.0</span>
+          <span class="status-text" id="status-text">就绪 · Tauri 界面预览</span>
+        </div>
+        <div class="status-right">
+          <button class="btn btn-dark btn-lg" id="btn-install-checked">安装勾选项</button>
+          <button class="btn btn-pink btn-lg" id="btn-install-main">▶  安装/更新选中</button>
+        </div>
+      </footer>
+
+      <div class="resize-grip" id="resize-grip" title="拖动调整窗口大小"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
