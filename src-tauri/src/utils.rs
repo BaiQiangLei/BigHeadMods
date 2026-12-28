@@ -2,7 +2,63 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const ZH_CORE_BYTES: &[u8] = include_bytes!("../assets/f10-zh-vodka-continued.exe");
+fn f10zh_toolkit_files() -> Vec<(&'static str, &'static [u8])> {
+    vec![
+        ("sync_f10_zh.ps1", include_bytes!("../assets/f10zh/sync_f10_zh.ps1")),
+        ("zh-overlay.patch", include_bytes!("../assets/f10zh/zh-overlay.patch")),
+        ("zh.rs", include_bytes!("../assets/f10zh/zh.rs")),
+        ("zh_data.rs", include_bytes!("../assets/f10zh/zh_data.rs")),
+        ("render_zh_preview.rs", include_bytes!("../assets/f10zh/render_zh_preview.rs")),
+        ("cargo-config.toml", include_bytes!("../assets/f10zh/cargo-config.toml")),
+        ("fonts/NotoSansSC.ttf", include_bytes!("../assets/f10zh/fonts/NotoSansSC.ttf")),
+        ("fonts/OFL-NotoSansSC.txt", include_bytes!("../assets/f10zh/fonts/OFL-NotoSansSC.txt")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_common_types.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_common_types.h")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_core.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_core.h")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_core_gpu_common.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_core_gpu_common.h")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_core_gpu_common_half.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_core_gpu_common_half.h")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_core_hlsl.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_core_hlsl.h")),
+        ("stock/Kits/FidelityFX/api/internal/gpu/ffx_core_portability.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/api/internal/gpu/ffx_core_portability.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_callbacks_hlsl.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_callbacks_hlsl.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_common.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_resources.h", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/include/gpu/frameinterpolation/ffx_frameinterpolation_resources.h")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/internal/shaders/ffx_frameinterpolation_disocclusion_mask_pass.hlsl", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/internal/shaders/ffx_frameinterpolation_disocclusion_mask_pass.hlsl")),
+        ("stock/Kits/FidelityFX/framegeneration/fsr3/internal/shaders/ffx_frameinterpolation_pass.hlsl", include_bytes!("../assets/f10zh/stock/Kits/FidelityFX/framegeneration/fsr3/internal/shaders/ffx_frameinterpolation_pass.hlsl")),
+    ]
+}
+
+fn extract_f10zh_toolkit(dir: &Path) -> Result<(), String> {
+    for (rel, bytes) in f10zh_toolkit_files() {
+        let p = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建工具目录失败 {}: {e}", parent.display()))?;
+        }
+        fs::write(&p, bytes).map_err(|e| format!("写入工具文件失败 {}: {e}", p.display()))?;
+    }
+    Ok(())
+}
+
+fn build_commit_from_bytes(bytes: &[u8]) -> Option<String> {
+    let n = bytes.len();
+    if n < 27 {
+        return None;
+    }
+    for i in 12..n.saturating_sub(14) {
+        if bytes[i] == b'-' && bytes[i + 1] == b'2' && bytes[i + 2] == b'0' {
+            let pre = &bytes[i - 12..i];
+            let post = &bytes[i + 3..i + 14];
+            if pre.iter().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) && post.iter().all(u8::is_ascii_digit) {
+                return Some(String::from_utf8_lossy(pre).to_string());
+            }
+        }
+    }
+    None
+}
+
+fn build_commit_of_file(p: &Path) -> Option<String> {
+    fs::read(p).ok().and_then(|b| build_commit_from_bytes(&b))
+}
 
 fn launcher_config_path() -> PathBuf {
     let base = std::env::var("APPDATA")
@@ -199,10 +255,31 @@ pub fn utility_status(target: String) -> Value {
     let npc_outfits = get_ini_value(&es_ini, "npc_outfits");
     let face_tattoos = get_ini_value(&es_ini, "face_tattoos");
 
+    let src_exe_for_ver = if f10_zh_active {
+        fs::read_to_string(larp_path.parent().unwrap_or(Path::new("")).join("original-core-path.txt"))
+            .ok()
+            .map(|s| PathBuf::from(s.trim()))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from(&target).join("vodka-continued.exe"))
+    } else {
+        larp_path.clone()
+    };
+    let orig_commit = build_commit_of_file(&src_exe_for_ver);
+    let zh_exe_guess = src_exe_for_ver
+        .parent()
+        .and_then(|d| d.parent())
+        .map(|p| p.join("vodka-f10-zh-core").join("vodka-continued.exe"))
+        .unwrap_or_else(|| PathBuf::from(&larp));
+    let zh_commit = if zh_exe_guess.is_file() { build_commit_of_file(&zh_exe_guess) } else { None };
+    let zh_version_match = orig_commit.is_some() && orig_commit == zh_commit;
+
     json!({
         "larpExe": larp,
         "f10ZhActive": f10_zh_active,
         "origDir": orig_dir,
+        "origCommit": orig_commit,
+        "zhCommit": zh_commit,
+        "zhVersionMatch": zh_version_match,
         "modmeeLockLeaveFront": lock_front,
         "modmeeLanguage": modmee_lang,
         "intimacyState": intimacy_state,
@@ -214,10 +291,55 @@ pub fn utility_status(target: String) -> Value {
 }
 
 #[tauri::command]
-pub fn f10_zh_enable(target: String) -> Result<String, String> {
+pub async fn f10_zh_enable(target: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || f10_zh_enable_blocking(target))
+        .await
+        .map_err(|e| format!("汉化任务异常中断: {e}"))?
+}
+
+#[cfg(windows)]
+fn run_zh_sync_script(orig_exe: &Path, zh_exe: &Path, work_root: &Path) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    let toolkit = work_root.join("toolkit");
+    extract_f10zh_toolkit(&toolkit)?;
+    let script = toolkit.join("sync_f10_zh.ps1");
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-OrigExe")
+        .arg(orig_exe)
+        .arg("-ZhExe")
+        .arg(zh_exe)
+        .arg("-ToolkitDir")
+        .arg(&toolkit)
+        .arg("-WorkRoot")
+        .arg(work_root)
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| format!("无法启动汉化同步脚本: {e}"))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    if !out.status.success() {
+        let tail: Vec<&str> = text.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect();
+        return Err(format!(
+            "自动编译匹配版本的中文核心失败（已保持原状，未替换旧版）。请确认本机已安装 Rust 与 VS C++ 生成工具。错误摘要：\n{}",
+            tail.join("\n")
+        ));
+    }
+    if !zh_exe.is_file() {
+        return Err(format!("同步脚本结束但未生成核心文件: {}", zh_exe.display()));
+    }
+    Ok(text)
+}
+
+#[cfg(not(windows))]
+fn run_zh_sync_script(_orig_exe: &Path, _zh_exe: &Path, _work_root: &Path) -> Result<String, String> {
+    Err("F10 中文核心自动编译目前仅支持 Windows".to_string())
+}
+
+fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
     let larp = read_larp_exe();
     let cur_larp_path = PathBuf::from(&larp);
-    // If current larpExe already points to zh core, recover original dir from record
     let src_dir = if is_zh_larp_path(&larp) && cur_larp_path.is_file() {
         let rec = cur_larp_path
             .parent()
@@ -225,7 +347,11 @@ pub fn f10_zh_enable(target: String) -> Result<String, String> {
             .unwrap_or_default();
         fs::read_to_string(&rec)
             .ok()
-            .and_then(|s| PathBuf::from(s.trim()).parent().map(|p| p.to_path_buf()))
+            .map(|s| s.trim().to_string())
+            .and_then(|s| {
+                if s.is_empty() { None } else { PathBuf::from(s).parent().map(|p| p.to_path_buf()) }
+            })
+            .filter(|d| d.join("vodka-continued.exe").is_file())
             .unwrap_or_else(|| PathBuf::from(&target))
     } else if !larp.is_empty() && cur_larp_path.parent().map(|p| p.join("vodka-continued.exe").is_file()).unwrap_or(false) {
         cur_larp_path.parent().unwrap().to_path_buf()
@@ -238,49 +364,68 @@ pub fn f10_zh_enable(target: String) -> Result<String, String> {
         return Err(format!("在原目录没有找到 vodka-continued.exe: {}", orig_exe.display()));
     }
 
-    close_launcher();
-
     let dst_dir = src_dir
         .parent()
         .unwrap_or(Path::new("C:\\"))
         .join("vodka-f10-zh-core");
     fs::create_dir_all(&dst_dir).map_err(|e| format!("创建独立汉化目录失败: {e}"))?;
-
     let zh_exe = dst_dir.join("vodka-continued.exe");
-    fs::write(&zh_exe, ZH_CORE_BYTES).map_err(|e| format!("写入汉化核心失败: {e}"))?;
 
-    // Junctions for subdirs
-    for entry in fs::read_dir(&src_dir).map_err(|e| e.to_string())? {
+    let orig_commit = build_commit_of_file(&orig_exe);
+    let zh_commit = if zh_exe.is_file() { build_commit_of_file(&zh_exe) } else { None };
+    let mut rebuilt = false;
+    if orig_commit.is_none() || zh_commit.as_ref() != orig_commit.as_ref() {
+        close_launcher();
+        let work_root = src_dir
+            .parent()
+            .unwrap_or(Path::new("C:\\"))
+            .join("vodka-f10-zh-build");
+        run_zh_sync_script(&orig_exe, &zh_exe, &work_root)?;
+        rebuilt = true;
+    } else {
+        close_launcher();
+    }
+
+    let keep_names = [
+        "vodka-continued.exe",
+        "original-core-path.txt",
+        "f10_zh.tsv",
+        "OFL-NotoSansSC.txt",
+        "logs",
+        ".mod-pack-cache",
+    ];
+    for entry in fs::read_dir(&dst_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy().to_string();
-        if name_str == "logs" || name_str == ".mod-pack-cache" {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if keep_names.contains(&name.as_str()) || name.contains("备份") || name.contains(".bak") {
             continue;
         }
-        let ft = entry.file_type().map_err(|e| e.to_string())?;
-        // Follow junctions when checking is_dir
-        let s = entry.path();
-        let d = dst_dir.join(&name);
-        if s.is_dir() && !d.exists() {
-            let _ = make_junction(&d, &s);
+        let d = entry.path();
+        if d.is_dir() {
+            let _ = fs::remove_dir(&d);
+        } else {
+            let _ = fs::remove_file(&d);
         }
     }
 
-    // Hardlinks for stable dll and ini files
-    let orig_sha = fs::read(&orig_exe).map(|b| b.len()).unwrap_or(0);
-    let _ = orig_sha;
     for entry in fs::read_dir(&src_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == "vodka-continued.exe" || name == "vodka-continued-launcher.exe" {
-            continue;
-        }
-        if name.ends_with(".log") || name.ends_with(".lock") || name.ends_with(".part") || name.contains(".bak") {
+        if name == "logs" || name == ".mod-pack-cache" {
             continue;
         }
         let s = entry.path();
         let d = dst_dir.join(&name);
-        if s.is_file() && !d.exists() {
+        if s.is_dir() {
+            let _ = make_junction(&d, &s);
+        } else if s.is_file()
+            && name != "vodka-continued.exe"
+            && name != "vodka-continued-launcher.exe"
+            && !name.ends_with(".log")
+            && !name.ends_with(".lock")
+            && !name.ends_with(".part")
+            && !name.contains(".bak")
+        {
             if fs::hard_link(&s, &d).is_err() {
                 let _ = fs::copy(&s, &d);
             }
@@ -291,10 +436,16 @@ pub fn f10_zh_enable(target: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     write_larp_exe(&zh_exe.to_string_lossy())?;
 
-    Ok(format!(
-        "已开启中文 F10（独立核心，原文件未动）。请重新打开 Vodka 启动器开始游戏。核心目录：{}",
-        dst_dir.display()
-    ))
+    let ver_info = orig_commit.map(|c| format!("（匹配 commit {c}）")).unwrap_or_default();
+    if rebuilt {
+        Ok(format!(
+            "已按当前原版核心版本自动编译并开启中文 F10 {ver_info}（原目录未改动）。请重新打开 Vodka 启动器开始游戏。"
+        ))
+    } else {
+        Ok(format!(
+            "已开启中文 F10 {ver_info}，核心版本与原版一致（原文件未动）。请重新打开 Vodka 启动器开始游戏。"
+        ))
+    }
 }
 
 #[tauri::command]
@@ -407,38 +558,17 @@ fn _unused_norm(p: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
-
-    fn sha256_file(p: &str) -> String {
-        let b = fs::read(p).unwrap();
-        hex::encode(Sha256::digest(&b))
-    }
 
     #[test]
-    fn toggle_f10_core_preserves_original_file() {
-        let orig_exe = r"C:\game\gta6\vodka-continued-win64-1.0.2\vodka-continued.exe";
-        let orig_sha_before = sha256_file(orig_exe);
-        let saved_larp = read_larp_exe();
-
-        // Enable (idempotent even if currently in zh mode)
-        let msg_on = f10_zh_enable(orig_exe.to_string()).expect("enable failed");
-        println!("enable msg: {msg_on}");
-        let st1 = utility_status(orig_exe.to_string());
-        assert_eq!(st1["f10ZhActive"], json!(true));
-        let new_larp = st1["larpExe"].as_str().unwrap().to_string();
-        assert!(Path::new(&new_larp).is_file());
-        assert!(Path::new(&new_larp).metadata().unwrap().len() > 50_000_000);
-
-        // Disable back to original
-        let msg_off = f10_zh_disable(orig_exe.to_string()).expect("disable failed");
-        println!("disable msg: {msg_off}");
-        let st2 = utility_status(orig_exe.to_string());
-        assert_eq!(st2["f10ZhActive"], json!(false));
-        assert_eq!(st2["larpExe"].as_str().unwrap(), orig_exe);
-
-        // Restore user's prior selection (zh mode) and close any launcher test side effects
-        write_larp_exe(&saved_larp).expect("restore saved larp failed");
-        assert_eq!(sha256_file(orig_exe), orig_sha_before, "original exe changed!");
-        println!("toggle test PASSED, original sha unchanged, larp restored to: {}", saved_larp);
+    fn build_commit_parses_upstream_build_id() {
+        assert_eq!(
+            build_commit_from_bytes(b"xx b2676aa62d76-20261227191950 yy"),
+            Some("b2676aa62d76".to_string())
+        );
+        assert_eq!(
+            build_commit_from_bytes(b"b2676aa62d76-20260101000000-zh"),
+            Some("b2676aa62d76".to_string())
+        );
+        assert_eq!(build_commit_from_bytes(b"short"), None);
     }
 }

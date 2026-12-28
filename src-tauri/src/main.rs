@@ -4,6 +4,7 @@ mod config;
 mod detect;
 mod engine;
 mod net;
+mod selfupdate;
 mod utils;
 
 use config::{
@@ -20,9 +21,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::task::JoinSet;
 
-struct Shared {
-    cfg: Mutex<AppConfig>,
-    manifest: Mutex<Option<Value>>,
+pub(crate) struct Shared {
+    pub(crate) cfg: Mutex<AppConfig>,
+    pub(crate) manifest: Mutex<Option<Value>>,
     base_dir: Mutex<PathBuf>,
     resolved: Mutex<HashMap<String, Value>>,
     busy: AtomicBool,
@@ -345,6 +346,8 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             app_version,
+            selfupdate::check_app_update,
+            selfupdate::apply_app_update,
             get_settings,
             save_settings,
             load_manifest,

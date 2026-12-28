@@ -93,7 +93,7 @@
                 <h3>F10 菜单中文汉化</h3>
                 <span class="badge" id="st-f10-mode">读取中…</span>
               </div>
-              <p class="desc">采用「独立汉化核心目录 + 启动器改选核心路径」方式：<strong>原目录的 vodka-continued.exe 完全不动</strong>。插件（mods/plugins）与资源自动与原目录共享，不占额外空间。适用于 Vodka 1.1.2-beta.2。</p>
+              <p class="desc">采用「独立汉化核心目录 + 启动器改选核心路径」方式：<strong>原目录的 vodka-continued.exe 完全不动</strong>，mods/plugins 等目录自动链接当前原版核心目录。开启时会自动识别原版核心对应的官方 commit：<strong>汉化核心版本一致则直接启用；原版升级（如 1.1.4）后会自动拉取该 commit 官方源码打中文补丁重新编译</strong>，不会退回旧版本。核心旁 <code>f10_zh.tsv</code> 可补充新词条，改完约 2 秒热生效无需重编。</p>
               <p class="path-note" id="tools-larp-path">当前核心：…</p>
               <div class="tool-btns">
                 <button class="btn btn-pink" id="btn-f10-on">开启中文 F10</button>
@@ -171,32 +171,34 @@
           <h3>2. 自动安装（本工具）</h3>
           <p>1) 「安装目录」选你的启动器所在文件夹（如含 vodka-continued.exe 的文件夹）。<br/>
              2) 勾选要装的 Mod（VISE 会先自动静默安装好脚手架）。无梯子时填上方「代理」（如 socks5://127.0.0.1:3067）。<br/>
-             3) VISF-Port 默认使用本地包 <code>packages/visf-port-1.0.0.zip</code>；没有该文件可选中它后点「指定本地包…」选你的压缩包。</p>
+             3) VISF-Port 默认使用本地包 <code>packages/visf-port-1.0.0.zip</code>；没有该文件可只勾选它后点「指定本地包…」选你的压缩包。</p>
           <h3>3. 手动安装备用流程</h3>
           <p><strong>VISE：</strong>完整解压后运行 Install 安装程序 → 输入 <code>1</code> → 选启动器对应数字。<br/>
              <strong>Modmee：</strong>仅合并解压出的 <code>payload\editor\plugins</code> 内容到启动器对应 <code>plugins</code> 文件夹（合并，别整套替换，别多套一层 plugins）。</p>
           <h3>4. 装完自检</h3>
           <p><code>plugins</code> 下 <code>modmee.asi</code> 与 <code>vise-menu.asi</code> 并排存在，且 <code>plugins\modmee_core\modmee_core.dll</code> 存在。</p>
-          <h3>5. 筛选与快捷键</h3>
-          <p>单击勾选框或双击行切换勾选；单击行选中（Ctrl 多选），选中后可按空格批量切换勾选或「指定本地包…」/「清除覆盖」。「强制重装」勾选后会忽略“已是最新”强制覆盖安装（仍保留你的自定义 ini 配置）。</p>
+          <h3>5. 勾选规则与工具自更新</h3>
+          <p><strong>只有「勾选（√）」决定安装范围</strong>：默认全部不勾选；单击行任意位置或勾选框都能切换勾选，勾中的行会带淡粉色底色，勾选状态会自动记忆到下次打开。底部只有一个「安装/更新勾选」按钮，括号里就是当前勾选的数量。<br/>
+             「指定本地包…」作用于唯一勾选的 Mod；「清除覆盖」清除所有勾选 Mod 的本地包。「强制重装」开启后忽略“已是最新”强制覆盖安装（仍保留自定义 ini 配置）。<br/>
+             <strong>工具自更新</strong>：左下角版本号旁的「检查更新」按钮用于升级 BigHeadMods 自身。检测到新版本时按钮变粉显示「升级到 vX.X.X」，点击后自动下载、校验、替换并重启工具。</p>
         </section>
       </main>
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.2.0</span>
+          <span class="ver-badge" id="ver-badge">v0.3.0</span>
+          <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <span class="status-text" id="status-text">就绪</span>
         </div>
         <div class="status-right">
-          <button class="btn btn-dark btn-lg" id="btn-install-checked">安装勾选项</button>
-          <button class="btn btn-pink btn-lg" id="btn-install-main">▶  安装/更新选中</button>
+          <button class="btn btn-pink btn-lg" id="btn-install-main">▶ 安装/更新勾选 (0)</button>
         </div>
       </footer>
 
       <div class="modal-mask hidden" id="local-modal">
         <div class="modal-card">
           <h3>指定本地包</h3>
-          <p id="local-modal-target">为选中项选择本地压缩包或解压后的文件夹</p>
+          <p id="local-modal-target">为勾选的 Mod 选择本地压缩包或解压后的文件夹</p>
           <div class="modal-actions">
             <button class="btn btn-pink" id="modal-pick-zip">选择 ZIP 压缩包…</button>
             <button class="btn btn-dark" id="modal-pick-dir">选择本地文件夹…</button>

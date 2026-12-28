@@ -318,7 +318,45 @@ fn set_ini(path: &Path, values: &serde_json::Map<String, Value>) {
     let _ = fs::write(path, text);
 }
 
-pub fn sha256_of(p: &Path) -> Result<String, String> {
+pub fn set_ini_defaults(path: &Path, values: &serde_json::Map<String, Value>) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let existed = path.exists();
+    let existing = if existed {
+        fs::read_to_string(path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut present = HashSet::new();
+    for line in existing.lines() {
+        let s = line.trim();
+        if !s.is_empty() && !s.starts_with('#') && !s.starts_with(';') {
+            if let Some((k, _)) = s.split_once('=') {
+                present.insert(k.trim().to_string());
+            }
+        }
+    }
+    let mut lines: Vec<String> = if existed {
+        existing.lines().map(|l| l.to_string()).collect()
+    } else {
+        Vec::new()
+    };
+    let mut added = 0;
+    for (k, v) in values {
+        if present.contains(k.as_str()) {
+            continue;
+        }
+        let vs = v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string());
+        lines.push(format!("{k}={vs}"));
+        added += 1;
+    }
+    if added > 0 || !existed {
+        let _ = fs::write(path, format!("{}\n", lines.join("\n")));
+    }
+}
+
+pub(crate) fn sha256_of(p: &Path) -> Result<String, String> {
     let mut f = fs::File::open(p).map_err(|e| format!("无法读取文件计算哈希: {e}"))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 65536];
@@ -359,6 +397,7 @@ fn resolve_source(
     packages_dir: Option<&Path>,
     cache_dir: &Path,
     dl_client: &reqwest::blocking::Client,
+    log: &dyn Fn(String),
 ) -> Result<PathBuf, String> {
     let version = entry.get("version").map(|v| v.as_str().map(|s| s.to_string()).unwrap_or_else(|| v.to_string())).unwrap_or_default();
     let url = v_str(entry, "url");
@@ -381,7 +420,10 @@ fn resolve_source(
         };
         let dst = cache_dir.join(format!("{id}-{version}-{tag}{ext}"));
         if !dst.exists() {
-            download_to_file(dl_client, url, &dst)?;
+            download_to_file(dl_client, url, &dst, id, log)?;
+        } else {
+            let sz = fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
+            log(format!("[缓存] {id} 命中本地缓存包（{:.1} MB），跳过下载", sz as f64 / 1048576.0));
         }
         return Ok(dst);
     }
@@ -437,7 +479,7 @@ fn install_one(
 
     log(format!("[处理] {mid} -> {version}"));
     let cache_dir = target.join(".mod-pack-cache");
-    let src = resolve_source(&entry, base_dir, None, &cache_dir, &dl_client)?;
+    let src = resolve_source(&entry, base_dir, None, &cache_dir, &dl_client, log)?;
 
     let want_sha = v_str(&entry, "sha256");
     if !want_sha.is_empty() {
@@ -504,6 +546,10 @@ fn install_one(
             }
             return Ok(Vec::new());
         } else if typ == "zip" {
+            let zip_mb = fs::metadata(&src).map(|m| m.len()).unwrap_or(0) as f64 / 1048576.0;
+            if zip_mb > 30.0 {
+                log(format!("[解压] {mid} 压缩包较大（{zip_mb:.0} MB），正在解压，请稍候…"));
+            }
             let tmp = temp_root.join("ex");
             fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
             let exclude: Vec<String> = entry
@@ -569,8 +615,12 @@ fn install_one(
             if let Some(old_files) = prev.as_ref().and_then(|p| p.get("files")).and_then(|f| f.as_array()) {
                 for of in old_files {
                     if let Some(rel) = of.as_str() {
+                        let rel_norm = norm_rel(rel);
+                        if preserve.contains(&rel_norm) {
+                            continue;
+                        }
                         if !w.iter().any(|x| x == rel) {
-                            let op = target.join(norm_rel(rel));
+                            let op = target.join(rel_norm);
                             if op.is_file() {
                                 let _ = fs::remove_file(op);
                             }
@@ -609,6 +659,13 @@ fn install_one(
             }
         }
     }
+    if let Some(ini) = entry.get("ini_defaults").and_then(|i| i.as_object()) {
+        for (rel, kv) in ini {
+            if let Some(map) = kv.as_object() {
+                set_ini_defaults(&target.join(norm_rel(rel)), map);
+            }
+        }
+    }
 
     if let Some(obj) = state.as_object_mut() {
         obj.insert(
@@ -620,6 +677,7 @@ fn install_one(
             }),
         );
     }
+    log(format!("[完成] {mid} {version}（写入 {} 个文件）", written.len()));
     save_state_to(target, state);
     Ok(())
 }
@@ -672,6 +730,71 @@ mod integration_tests {
     use super::*;
 
     #[test]
+    fn ini_defaults_preserve_existing_values() {
+        let dir = std::env::temp_dir().join(format!("bhm-ini-defaults-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ini_path = dir.join("mods.ini");
+        fs::write(&ini_path, "other.setting = 5\nintimacy.enabled = 0\n").unwrap();
+        let kv: serde_json::Map<String, Value> = serde_json::from_str(
+            r#"{"intimacy.enabled":"1","intimacy.scene_panel":"1","intimacy.pause_menu":"1"}"#,
+        )
+        .unwrap();
+        set_ini_defaults(&ini_path, &kv);
+        let text = fs::read_to_string(&ini_path).unwrap();
+        assert!(text.contains("intimacy.enabled = 0"), "existing user value was overwritten: {text}");
+        assert!(!text.contains("intimacy.enabled=1") && !text.contains("intimacy.enabled = 1"), "duplicate enabled key written: {text}");
+        assert!(text.contains("other.setting = 5"), "unrelated line lost: {text}");
+        assert!(text.contains("intimacy.scene_panel=1"), "missing default not added: {text}");
+        assert!(text.contains("intimacy.pause_menu=1"), "missing default not added: {text}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "uses local 70MB visf zip path to verify sandbox install"]
+    fn sandbox_visf_vise_port_install_and_preserve_ini() {
+        let zip_path = r"C:\work\VISF-VISE-Port-1.2.6.zip";
+        if !Path::new(zip_path).is_file() {
+            eprintln!("skip: local zip not present");
+            return;
+        }
+        let sandbox = PathBuf::from(r"C:\work\sandbox-bhm-visf\target");
+        let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-visf");
+        fs::create_dir_all(&sandbox).unwrap();
+
+        let text = fs::read_to_string(r"C:\work\bighead-mods\manifest.json").unwrap();
+        let manifest: Value = serde_json::from_str(&text).unwrap();
+        let mut overrides = HashMap::new();
+        overrides.insert("visf-port".to_string(), zip_path.to_string());
+        let base_dir = PathBuf::from(r"C:\work\bighead-mods");
+        let ids = vec!["visf-port".to_string()];
+
+        let (ok1, fail1, sum1) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", false, &|_| {});
+        assert_eq!((ok1, fail1), (1, 0), "first install failed: {sum1}");
+        assert!(sandbox.join("mods/visf.dll").is_file());
+        let ini1 = fs::read_to_string(sandbox.join("mods.ini")).unwrap();
+        assert!(ini1.contains("intimacy.enabled"), "fresh mods.ini missing intimacy keys");
+
+        fs::write(sandbox.join("mods.ini"), "intimacy.enabled = 0\nother.mod = 7\n").unwrap();
+        let (ok2, fail2, sum2) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", true, &|_| {});
+        assert_eq!((ok2, fail2), (1, 0), "reinstall failed: {sum2}");
+        let ini2 = fs::read_to_string(sandbox.join("mods.ini")).unwrap();
+        assert!(ini2.contains("intimacy.enabled = 0"), "user mods.ini setting overwritten on update: {ini2}");
+        assert!(ini2.contains("other.mod = 7"), "custom mods.ini line lost on update: {ini2}");
+        assert!(ini2.contains("intimacy.scene_panel"), "new default key missing after update: {ini2}");
+
+        let mods = manifest["mods"].as_array().unwrap();
+        let st = crate::config::load_state(&sandbox);
+        let versions = crate::detect::detect_local_versions(mods, &sandbox, &st);
+        println!("visf versions: {versions:?}");
+        assert_eq!(versions.get("visf-port").map(String::as_str), Some("1.2.6"));
+
+        let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-visf");
+        println!("VISF SANDBOX INSTALL TEST PASSED");
+    }
+
+    #[test]
+    #[ignore = "downloads releases from network into sandbox"]
     fn sandbox_install_modmee_zh_and_allgarages() {
         let sandbox = PathBuf::from(r"C:\work\sandbox-bhm-test\target");
         let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-test");

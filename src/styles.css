@@ -455,7 +455,8 @@ html, body {
   font-size: 13.5px;
   color: #f5eeff;
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
-  cursor: default;
+  cursor: pointer;
+  user-select: none;
   transition: background 0.1s;
 }
 
@@ -464,7 +465,7 @@ html, body {
 }
 
 .mod-row.selected {
-  background: rgba(247, 91, 158, 0.24);
+  background: rgba(247, 91, 158, 0.17);
   border-bottom-color: transparent;
 }
 

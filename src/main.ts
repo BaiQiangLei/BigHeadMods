@@ -26,13 +26,28 @@ interface SettingsDto {
 }
 
 let modDefs: ModDef[] = [];
-let checkedMap: Record<string, boolean> = {};
+const CHECKED_STORAGE_KEY = "bhm.checked.v1";
+function loadSavedChecked(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(CHECKED_STORAGE_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+function saveCheckedMap() {
+  try {
+    localStorage.setItem(CHECKED_STORAGE_KEY, JSON.stringify(checkedMap));
+  } catch {
+    // ignore storage errors
+  }
+}
+let checkedMap: Record<string, boolean> = loadSavedChecked();
 let localVersions: Record<string, string> = {};
 let onlineVersions: Record<string, string> = {};
 let sourcesMap: Record<string, string> = {};
 let overrides: Record<string, string> = {};
 let currentFilter = "全部";
-let selectedIds = new Set<string>();
+let overrideTargetId = "";
 let forceReinstall = false;
 let busy = false;
 let logCollapsed = false;
@@ -97,12 +112,25 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function checkedIds(): string[] {
+  return modDefs.filter((m) => checkedMap[m.id]).map((m) => m.id);
+}
+
+function updateInstallBtn() {
+  const btn = document.getElementById("btn-install-main") as HTMLButtonElement | null;
+  if (!btn) return;
+  btn.disabled = busy;
+  btn.textContent = busy ? "安装中…" : `▶ 安装/更新勾选 (${checkedIds().length})`;
+}
+
 function renderHead() {
-  const cols = ["安装", "Mod 名称", "本地版本", "上线版本", "来源", "状态"];
+  const cols = ["勾选", "Mod 名称", "本地版本", "上线版本", "来源", "状态"];
   document.getElementById("list-head")!.innerHTML = cols.map((c) => `<div>${c}</div>`).join("");
 }
 
 function renderRows() {
+  saveCheckedMap();
+  updateInstallBtn();
   const body = document.getElementById("list-body")!;
   const scrollTop = body.scrollTop;
   const list = visibleRows();
@@ -112,7 +140,7 @@ function renderRows() {
   }
   body.innerHTML = list
     .map((r) => {
-      const cls = ["mod-row", selectedIds.has(r.id) ? "selected" : ""].filter(Boolean).join(" ");
+      const cls = ["mod-row", r.checked ? "selected" : ""].filter(Boolean).join(" ");
       const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
       return `<div class="${cls}" data-id="${r.id}">
         <div><span class="checkbox ${r.checked ? "checked" : ""}" data-check="${r.id}"></span></div>
@@ -187,7 +215,7 @@ async function loadAll() {
     modDefs = res.mods || [];
     for (const m of modDefs) {
       if (!(m.id in checkedMap)) {
-        checkedMap[m.id] = m.default_checked !== undefined ? Boolean(m.default_checked) : true;
+        checkedMap[m.id] = m.default_checked !== undefined ? Boolean(m.default_checked) : false;
       }
       if (m.repo || m.release_api) {
         if (!(m.id in onlineVersions) || onlineVersions[m.id] === "获取失败") {
@@ -199,6 +227,7 @@ async function loadAll() {
     }
     renderRows();
     setStatus(`清单已加载，共 ${modDefs.length} 项`);
+    void checkAppUpdate(true);
     await scanLocal();
     await refreshOnline(false);
   } catch (e) {
@@ -207,21 +236,15 @@ async function loadAll() {
   }
 }
 
-async function startInstall(allCheckedMode: boolean) {
+async function startInstall() {
   if (busy) {
     setStatus("已有安装任务正在执行，请稍候…");
     return;
   }
   const { target, proxy } = inputVals();
-  let ids: string[];
-  if (allCheckedMode) {
-    ids = modDefs.filter((m) => checkedMap[m.id]).map((m) => m.id);
-  } else {
-    const sels = selectedIds;
-    ids = sels.size > 0 ? modDefs.filter((m) => sels.has(m.id)).map((m) => m.id) : modDefs.filter((m) => checkedMap[m.id]).map((m) => m.id);
-  }
+  const ids = checkedIds();
   if (ids.length === 0) {
-    setStatus("没有勾选任何 Mod");
+    setStatus("没有勾选任何 Mod，请先点击列表勾选要安装的项");
     return;
   }
   if (!target) {
@@ -246,12 +269,38 @@ async function startInstall(allCheckedMode: boolean) {
 
 function setBusy(b: boolean) {
   busy = b;
-  const b1 = document.getElementById("btn-install-checked") as HTMLButtonElement;
-  const b2 = document.getElementById("btn-install-main") as HTMLButtonElement;
-  b1.disabled = b;
-  b2.disabled = b;
-  if (b) b2.textContent = "安装中…";
-  else b2.textContent = "▶  安装/更新选中";
+  updateInstallBtn();
+}
+
+let appUpdate: { current: string; latest: string; available: boolean; notes: string } | null = null;
+
+function renderAppUpdateBtn(info: { current: string; latest: string; available: boolean; notes: string }) {
+  appUpdate = info;
+  const btn = document.getElementById("btn-app-update") as HTMLButtonElement | null;
+  if (!btn) return;
+  if (info.available) {
+    btn.className = "btn btn-pink btn-sm";
+    btn.textContent = `升级到 v${info.latest}`;
+  } else {
+    btn.className = "btn btn-dark btn-sm";
+    btn.textContent = "检查更新";
+  }
+}
+
+async function checkAppUpdate(silent: boolean) {
+  try {
+    const info = await invoke<{ current: string; latest: string; available: boolean; notes: string }>("check_app_update");
+    renderAppUpdateBtn(info);
+    if (info.available) {
+      if (!silent) setStatus(`发现新版本 v${info.latest}，点击左下角「升级到 v${info.latest}」即可自动更新重启`);
+      else setStatus(`发现新版本 v${info.latest}，左下角可直接升级`);
+      appendLog(`[更新] 检测到新版本 v${info.latest}（当前 v${info.current}）${info.notes ? "：" + info.notes : ""}`);
+    } else if (!silent) {
+      setStatus(`当前已是最新版本 v${info.current}`);
+    }
+  } catch (e) {
+    if (!silent) setStatus(`检查更新失败：${e}（确认清单里已配置 app_update）`);
+  }
 }
 
 function setLogExpanded(expanded: boolean) {
@@ -306,6 +355,9 @@ interface UtilityStatus {
   larpExe: string;
   f10ZhActive: boolean;
   origDir: string;
+  origCommit?: string | null;
+  zhCommit?: string | null;
+  zhVersionMatch?: boolean;
   modmeeLockLeaveFront?: string | null;
   modmeeLanguage?: string | null;
   intimacyState: string;
@@ -325,8 +377,13 @@ async function refreshUtilityStatus() {
   const target = inputVals().target;
   try {
     const st = await invoke<UtilityStatus>("utility_status", { target });
-    setBadge("st-f10-mode", st.f10ZhActive ? "已开启中文核心" : "当前原版英文核心", st.f10ZhActive ? "b-green" : "b-dim");
-    document.getElementById("tools-larp-path")!.textContent = `当前启动器核心：${st.larpExe || "未配置"}`;
+    const f10Badge = st.f10ZhActive
+      ? st.zhVersionMatch === false
+        ? `已开启中文核心（版本滞后，点开启自动同步 ${st.origCommit || ""}）`
+        : `已开启中文核心${st.zhCommit ? `（${st.zhCommit} 版本一致）` : ""}`
+      : "当前原版英文核心";
+    setBadge("st-f10-mode", f10Badge, st.f10ZhActive ? (st.zhVersionMatch === false ? "b-pink" : "b-green") : "b-dim");
+    document.getElementById("tools-larp-path")!.textContent = `当前启动器核心：${st.larpExe || "未配置"}${st.origCommit ? ` · 原版 commit ${st.origCommit}` : ""}`;
 
     const lock = st.modmeeLockLeaveFront ?? "未设置";
     setBadge("st-modmee-lock", lock === "1" ? "共存已开启 (=1)" : `当前 lock_leave_front=${lock}`, lock === "1" ? "b-green" : "b-pink");
@@ -355,6 +412,9 @@ async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: st
   utilBusy = true;
   if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = true;
   try {
+    if (cmd === "f10_zh_enable") {
+      setStatus("正在开启中文 F10：若原版核心已升级，会自动拉取对应版本源码编译，首次约需几分钟，请勿关闭窗口…");
+    }
     const msg = await invoke<string>(cmd, args);
     setStatus(msg);
     appendLog(`[实用功能] ${msg}`);
@@ -399,26 +459,6 @@ function setupUiEvents() {
   const body = document.getElementById("list-body")!;
   body.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
-    const rowEl = target.closest<HTMLElement>(".mod-row");
-    if (!rowEl) return;
-    const id = rowEl.dataset.id!;
-    if (target.closest(".checkbox")) {
-      checkedMap[id] = !checkedMap[id];
-      renderRows();
-      return;
-    }
-    if (e.ctrlKey) {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
-    } else {
-      selectedIds = new Set([id]);
-    }
-    renderRows();
-  });
-
-  body.addEventListener("dblclick", (e) => {
-    const target = e.target as HTMLElement;
-    if (target.closest(".checkbox")) return;
     const rowEl = target.closest<HTMLElement>(".mod-row");
     if (!rowEl) return;
     const id = rowEl.dataset.id!;
@@ -480,27 +520,32 @@ function setupUiEvents() {
   // Local package override modal
   const modal = document.getElementById("local-modal")!;
   document.getElementById("btn-local-pkg")!.addEventListener("click", () => {
-    if (selectedIds.size === 0) {
-      setStatus("请先在列表中点击选中一行，再指定本地包");
+    const ids = checkedIds();
+    if (ids.length === 0) {
+      setStatus("请先勾选 1 个要指定本地包的 Mod");
       return;
     }
-    const firstId = [...selectedIds][0];
-    const m = modDefs.find((x) => x.id === firstId);
-    document.getElementById("local-modal-target")!.textContent = `为「${m?.name || firstId}」选择本地压缩包或文件夹`;
+    if (ids.length > 1) {
+      setStatus(`当前勾选了 ${ids.length} 个 Mod，指定本地包请只勾选 1 个`);
+      return;
+    }
+    overrideTargetId = ids[0];
+    const m = modDefs.find((x) => x.id === overrideTargetId);
+    document.getElementById("local-modal-target")!.textContent = `为勾选的「${m?.name || overrideTargetId}」选择本地压缩包或文件夹`;
     modal.classList.remove("hidden");
   });
   document.getElementById("modal-cancel")!.addEventListener("click", () => modal.classList.add("hidden"));
 
   async function applyLocalOverride(kind: "zip" | "dir") {
     modal.classList.add("hidden");
-    const id = [...selectedIds][0];
+    const id = overrideTargetId;
     if (!id) return;
     try {
       const path = kind === "zip" ? await invoke<string | null>("pick_zip_file") : await invoke<string | null>("pick_folder");
       if (!path) return;
       overrides = await invoke<Record<string, string>>("set_override", { id, path });
       appendLog(`已为 ${id} 指定本地包: ${path}`);
-      setStatus(`已为选中项指定本地包`);
+      setStatus(`已为勾选的「${id}」指定本地包`);
       renderRows();
       await scanLocal();
     } catch (e) {
@@ -511,13 +556,14 @@ function setupUiEvents() {
   document.getElementById("modal-pick-dir")!.addEventListener("click", () => applyLocalOverride("dir"));
 
   document.getElementById("btn-clear-override")!.addEventListener("click", async () => {
-    if (selectedIds.size === 0) {
-      setStatus("请先点击选中要清除本地覆盖的行");
+    const ids = checkedIds();
+    if (ids.length === 0) {
+      setStatus("请先勾选要清除本地覆盖的 Mod");
       return;
     }
     try {
-      overrides = await invoke<Record<string, string>>("clear_overrides", { ids: [...selectedIds] });
-      setStatus("已清除选中项的本地包覆盖");
+      overrides = await invoke<Record<string, string>>("clear_overrides", { ids });
+      setStatus(`已清除 ${ids.length} 个勾选 Mod 的本地包覆盖`);
       renderRows();
       await scanLocal();
     } catch (e) {
@@ -525,25 +571,33 @@ function setupUiEvents() {
     }
   });
 
-  document.getElementById("btn-install-checked")!.addEventListener("click", () => startInstall(true));
-  document.getElementById("btn-install-main")!.addEventListener("click", () => startInstall(false));
+  document.getElementById("btn-install-main")!.addEventListener("click", () => startInstall());
+
+  document.getElementById("btn-app-update")!.addEventListener("click", async () => {
+    const cur = appUpdate;
+    if (!cur?.available) {
+      await checkAppUpdate(false);
+      return;
+    }
+    const btn = document.getElementById("btn-app-update") as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = "正在下载更新…";
+    setLogExpanded(true);
+    setStatus("正在下载并校验新版本，完成后会自动重启…");
+    try {
+      await invoke("apply_app_update");
+    } catch (e) {
+      appendLog(`[更新失败] ${e}`);
+      setStatus(`更新失败: ${e}`);
+      btn.disabled = false;
+      renderAppUpdateBtn(cur);
+    }
+  });
 
   document.getElementById("btn-log-clear")!.addEventListener("click", () => {
     document.getElementById("log-body")!.innerHTML = "";
   });
   document.getElementById("btn-log-toggle")!.addEventListener("click", () => setLogExpanded(logCollapsed));
-
-  document.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "BUTTON") {
-      if (selectedIds.size > 0) {
-        e.preventDefault();
-        modDefs.forEach((m) => {
-          if (selectedIds.has(m.id)) checkedMap[m.id] = !checkedMap[m.id];
-        });
-        renderRows();
-      }
-    }
-  });
 }
 
 async function setupBackendListeners() {
