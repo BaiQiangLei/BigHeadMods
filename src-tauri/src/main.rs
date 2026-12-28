@@ -4,6 +4,7 @@ mod config;
 mod detect;
 mod engine;
 mod net;
+mod utils;
 
 use config::{
     load_config, load_online_cache, now_secs, save_config, save_online_cache, source_state, v_str,
@@ -354,6 +355,14 @@ fn main() {
             set_override,
             clear_overrides,
             start_install,
+            utils::utility_status,
+            utils::f10_zh_enable,
+            utils::f10_zh_disable,
+            utils::modmee_fix_coexist,
+            utils::intimacy_set_enabled,
+            utils::intimacy_ws_speed,
+            utils::extendedshops_fix,
+            utils::open_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BigHeadMods");

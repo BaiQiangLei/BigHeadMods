@@ -290,22 +290,105 @@ function setupWindowControls() {
 }
 
 function setupTabs() {
-  const modsBtn = document.getElementById("tab-mods")!;
-  const helpBtn = document.getElementById("tab-help")!;
-  const viewMods = document.getElementById("view-mods")!;
-  const viewHelp = document.getElementById("view-help")!;
+  const tabs = ["mods", "tools", "help"];
+  for (const t of tabs) {
+    document.getElementById(`tab-${t}`)!.addEventListener("click", () => {
+      for (const o of tabs) {
+        document.getElementById(`tab-${o}`)!.classList.toggle("active", o === t);
+        document.getElementById(`view-${o}`)!.classList.toggle("hidden", o !== t);
+      }
+      if (t === "tools") refreshUtilityStatus();
+    });
+  }
+}
 
-  modsBtn.addEventListener("click", () => {
-    modsBtn.classList.add("active");
-    helpBtn.classList.remove("active");
-    viewMods.classList.remove("hidden");
-    viewHelp.classList.add("hidden");
+interface UtilityStatus {
+  larpExe: string;
+  f10ZhActive: boolean;
+  origDir: string;
+  modmeeLockLeaveFront?: string | null;
+  modmeeLanguage?: string | null;
+  intimacyState: string;
+  speedUp?: string | null;
+  speedDown?: string | null;
+  npcOutfits?: string | null;
+  faceTattoos?: string | null;
+}
+
+function setBadge(id: string, text: string, cls: string) {
+  const el = document.getElementById(id)!;
+  el.textContent = text;
+  el.className = `badge ${cls}`;
+}
+
+async function refreshUtilityStatus() {
+  const target = inputVals().target;
+  try {
+    const st = await invoke<UtilityStatus>("utility_status", { target });
+    setBadge("st-f10-mode", st.f10ZhActive ? "已开启中文核心" : "当前原版英文核心", st.f10ZhActive ? "b-green" : "b-dim");
+    document.getElementById("tools-larp-path")!.textContent = `当前启动器核心：${st.larpExe || "未配置"}`;
+
+    const lock = st.modmeeLockLeaveFront ?? "未设置";
+    setBadge("st-modmee-lock", lock === "1" ? "共存已开启 (=1)" : `当前 lock_leave_front=${lock}`, lock === "1" ? "b-green" : "b-pink");
+
+    if (st.intimacyState === "enabled") {
+      setBadge("st-intimacy", "亲密框架：已开启", "b-green");
+    } else if (st.intimacyState === "disabled") {
+      setBadge("st-intimacy", "亲密框架：已关闭", "b-dim");
+    } else {
+      setBadge("st-intimacy", "未检测到 visf.dll", "b-dim");
+    }
+    const spd = st.speedUp ? `当前加速键: ${st.speedUp} / ${st.speedDown || "-"}` : "未找到 intimacy-keys.ini";
+    document.getElementById("st-int-keys")!.textContent = `${spd} · F7 菜单 · Backspace 返回/结束`;
+
+    const esOk = st.npcOutfits === "0" && st.faceTattoos === "0";
+    setBadge("st-es", esOk ? "防崩溃已优化" : "未优化/未安装", esOk ? "b-green" : "b-dim");
+    document.getElementById("st-es-vals")!.textContent = `当前 npc_outfits=${st.npcOutfits ?? "-"}，face_tattoos=${st.faceTattoos ?? "-"}`;
+  } catch (e) {
+    appendLog(`读取实用功能状态失败: ${e}`);
+  }
+}
+
+let utilBusy = false;
+async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: string) {
+  if (utilBusy) return;
+  utilBusy = true;
+  if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = true;
+  try {
+    const msg = await invoke<string>(cmd, args);
+    setStatus(msg);
+    appendLog(`[实用功能] ${msg}`);
+  } catch (e) {
+    setStatus(`操作失败: ${e}`);
+    appendLog(`[实用功能失败] ${e}`);
+  } finally {
+    utilBusy = false;
+    if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = false;
+    await refreshUtilityStatus();
+  }
+}
+
+function bindUtilityActions() {
+  const withTarget = () => inputVals().target;
+  document.getElementById("btn-f10-on")!.addEventListener("click", () => runUtilCmd("f10_zh_enable", { target: withTarget() }, "btn-f10-on"));
+  document.getElementById("btn-f10-off")!.addEventListener("click", () => runUtilCmd("f10_zh_disable", { target: withTarget() }, "btn-f10-off"));
+  document.getElementById("btn-modmee-lock")!.addEventListener("click", () => runUtilCmd("modmee_fix_coexist", { target: withTarget() }, "btn-modmee-lock"));
+  document.getElementById("btn-int-on")!.addEventListener("click", () => runUtilCmd("intimacy_set_enabled", { target: withTarget(), enable: true }, "btn-int-on"));
+  document.getElementById("btn-int-off")!.addEventListener("click", () => runUtilCmd("intimacy_set_enabled", { target: withTarget(), enable: false }, "btn-int-off"));
+  document.getElementById("btn-int-ws")!.addEventListener("click", () => runUtilCmd("intimacy_ws_speed", { target: withTarget() }, "btn-int-ws"));
+  document.getElementById("btn-es-fix")!.addEventListener("click", () => runUtilCmd("extendedshops_fix", { target: withTarget() }, "btn-es-fix"));
+
+  document.getElementById("btn-open-root")!.addEventListener("click", async () => {
+    const t = withTarget();
+    try { await invoke("open_folder", { path: t }); } catch (e) { setStatus(String(e)); }
   });
-  helpBtn.addEventListener("click", () => {
-    helpBtn.classList.add("active");
-    modsBtn.classList.remove("active");
-    viewHelp.classList.remove("hidden");
-    viewMods.classList.add("hidden");
+  document.getElementById("btn-open-plugins")!.addEventListener("click", async () => {
+    const p = withTarget().replace(/[\/]+$/, "") + "\plugins";
+    try { await invoke("open_folder", { path: p }); } catch (e) { setStatus(String(e)); }
+  });
+  document.getElementById("btn-open-mods")!.addEventListener("click", async () => {
+    const p = withTarget().replace(/[\/]+$/, "") + "\mods";
+    try { await invoke("open_folder", { path: p }); } catch (e) { setStatus(String(e)); }
   });
 }
 
@@ -505,6 +588,7 @@ async function init() {
   setupWindowControls();
   setupTabs();
   setupUiEvents();
+  bindUtilityActions();
   await setupBackendListeners();
 
   try {

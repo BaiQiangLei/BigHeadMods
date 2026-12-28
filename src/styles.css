@@ -761,3 +761,104 @@ html, body {
 .modal-actions .btn-pink:disabled {
   opacity: 1;
 }
+
+/* 实用功能页 */
+.nav-btn {
+  padding: 8px 20px;
+}
+
+.tools-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 6px 12px 2px;
+}
+
+.tools-wrap::-webkit-scrollbar {
+  width: 7px;
+}
+.tools-wrap::-webkit-scrollbar-track { background: transparent; }
+.tools-wrap::-webkit-scrollbar-thumb { background: rgba(255, 220, 250, 0.3); border-radius: 99px; }
+
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tool-card {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tool-head h3 {
+  font-size: 16px;
+  color: #ffffff;
+}
+
+.badge {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #efe6ff;
+  white-space: nowrap;
+}
+
+.badge.b-green {
+  background: rgba(126, 230, 190, 0.18);
+  color: #7ee6be;
+}
+
+.badge.b-pink {
+  background: rgba(247, 91, 158, 0.2);
+  color: #ff8ec2;
+}
+
+.badge.b-dim {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(230, 216, 255, 0.72);
+}
+
+.tool-card .desc {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #e3d8fa;
+  user-select: text;
+}
+
+.tool-card .desc strong {
+  color: #ffffff;
+}
+
+.tool-card code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+}
+
+.path-note {
+  font-size: 12px;
+  color: rgba(214, 198, 240, 0.75);
+  word-break: break-all;
+  user-select: text;
+}
+
+.tool-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 6px;
+}

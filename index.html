@@ -14,6 +14,7 @@
         </div>
         <nav class="nav-pill">
           <button class="nav-btn active" data-tab="mods" id="tab-mods">模组管理</button>
+          <button class="nav-btn" data-tab="tools" id="tab-tools">实用功能</button>
           <button class="nav-btn" data-tab="help" id="tab-help">使用说明</button>
         </nav>
         <div class="win-ctrl">
@@ -82,6 +83,82 @@
           </div>
           <div class="log-body" id="log-body"></div>
         </section>
+      </main>
+
+      <main id="view-tools" class="view hidden">
+        <div class="tools-wrap">
+          <div class="tools-grid">
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>F10 菜单中文汉化</h3>
+                <span class="badge" id="st-f10-mode">读取中…</span>
+              </div>
+              <p class="desc">采用「独立汉化核心目录 + 启动器改选核心路径」方式：<strong>原目录的 vodka-continued.exe 完全不动</strong>。插件（mods/plugins）与资源自动与原目录共享，不占额外空间。适用于 Vodka 1.1.2-beta.2。</p>
+              <p class="path-note" id="tools-larp-path">当前核心：…</p>
+              <div class="tool-btns">
+                <button class="btn btn-pink" id="btn-f10-on">开启中文 F10</button>
+                <button class="btn btn-dark" id="btn-f10-off">切回英文原版</button>
+              </div>
+            </section>
+
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>Modmee 共存修复</h3>
+                <span class="badge" id="st-modmee-lock">读取中…</span>
+              </div>
+              <p class="desc">当 Modmee 与亲密框架 / 其他模组同装时，游戏内提示「Modmee 未启动，按键无效」。开启 <code>lock_leave_front=1</code> 让多个模组共存运行。</p>
+              <p class="path-note">写入位置：安装目录\plugins\modmee.ini（自动备份）</p>
+              <div class="tool-btns">
+                <button class="btn btn-pink" id="btn-modmee-lock">一键开启共存 (lock_leave_front=1)</button>
+              </div>
+            </section>
+
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>亲密框架（热咖啡）</h3>
+                <span class="badge" id="st-intimacy">读取中…</span>
+              </div>
+              <p class="desc">一键开启 / 关闭亲密框架（visf.dll），以及一键把亲密场景加减速键改成顺手的 <code>W</code>（加速）/ <code>S</code>（减速），不影响正常开枪瞄准。</p>
+              <p class="path-note" id="st-int-keys">常用键：F7 菜单 · F8 快速开始 · Backspace/F10 结束</p>
+              <div class="tool-btns">
+                <button class="btn btn-dark" id="btn-int-on">开启</button>
+                <button class="btn btn-dark" id="btn-int-off">关闭</button>
+                <button class="btn btn-pink" id="btn-int-ws">加减速改为 W / S</button>
+              </div>
+            </section>
+
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>ExtendedShops 防崩溃</h3>
+                <span class="badge" id="st-es">读取中…</span>
+              </div>
+              <p class="desc">部分电脑上商店扩充预加载 NPC 服装与脸部纹身会导致卡死或崩溃（断言 0x80000003）。一键关闭这两项以保持稳定。</p>
+              <p class="path-note" id="st-es-vals">当前配置：…</p>
+              <div class="tool-btns">
+                <button class="btn btn-pink" id="btn-es-fix">一键防崩溃优化</button>
+              </div>
+            </section>
+
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>快捷打开目录</h3>
+              </div>
+              <p class="desc">直接用资源管理器打开上方「安装目录」对应的文件夹，方便手动检查插件文件、日志和配置文件。</p>
+              <div class="tool-btns">
+                <button class="btn btn-dark" id="btn-open-root">安装目录</button>
+                <button class="btn btn-dark" id="btn-open-plugins">plugins 插件目录</button>
+                <button class="btn btn-dark" id="btn-open-mods">mods 模组目录</button>
+              </div>
+            </section>
+
+            <section class="card tool-card">
+              <div class="tool-head">
+                <h3>说明与提示</h3>
+              </div>
+              <p class="desc">1. 开启/切回核心后，需要<strong>重新打开 Vodka 启动器</strong>才会生效（脚本会自动关闭旧启动器）。<br/>2. 所有修改 ini 的操作都会先在旁边生成 <code>.bak-bhm</code> 备份文件。<br/>3. 如果游戏正在运行，请先退出游戏再改 ini 或热咖啡开关。</p>
+            </section>
+          </div>
+        </div>
       </main>
 
       <main id="view-help" class="view hidden">
