@@ -25,11 +25,9 @@
 
 1. 修改 `src-tauri/Cargo.toml` 与 `package.json` 的 `version`（如 `0.3.1`）。
 2. 执行 `npx tauri build --no-bundle`（**不要只跑 `cargo build`**，否则不会先跑 Vite，内嵌的是旧前端）。
-3. 在 GitHub 仓库 `BaiQiangLei/bighead-mods` 新建 Release，tag 命名 `app-vX.Y.Z`（例如 `app-v0.3.1`），上传产物 `src-tauri/target/release/BigHeadMods.exe`（资产名保持 `BigHeadMods.exe`）。
-4. 把 `BaiQiangLei/bighead-mods` 仓库根目录的 `manifest.json` 中 `app_update` 更新为新 `version`、Release 资产直链 `url`（形如 `https://github.com/BaiQiangLei/bighead-mods/releases/download/app-v0.3.1/BigHeadMods.exe`）和该 exe 的 `sha256`。
-5. 提交并推送 `manifest.json` 到 `main`，然后刷新 jsDelivr 缓存：
-   `https://purge.jsdelivr.net/gh/BaiQiangLei/bighead-mods@main/manifest.json`
-   （否则 `@main` CDN 缓存最长会让旧用户十几个小时拉不到新 `app_update`）。
+3. 在源码仓库 **`BaiQiangLei/BigHeadMods`**（无连字符）新建正式 Release，tag 命名 `vX.Y.Z`（例如 `v0.3.3`），上传产物 `src-tauri/target/release/BigHeadMods.exe`（资产名保持 `BigHeadMods.exe`）。
+4. 把 `BaiQiangLei/bighead-mods`（有连字符，托管 `manifest.json`）仓库根目录的 `manifest.json` 中 `app_update` 更新为新 `version`、上一步 Release 资产直链 `url`（形如 `https://github.com/BaiQiangLei/BigHeadMods/releases/download/v0.3.3/BigHeadMods.exe`）和该 exe 的 `sha256`。
+5. 提交并推送 `manifest.json` 到 `main`。注意 jsDelivr 的 `purge.jsdelivr.net` 接口有频率限流，连续刷新会被 `throttled: true` 拒绝导致 `@main` 继续发旧缓存；给本机设置写 `manifest_src` 时建议直接用 commit 固定地址 `https://cdn.jsdelivr.net/gh/BaiQiangLei/bighead-mods@<新commitSha>/manifest.json`（带 `immutable` 标记，永远立即生效）。
 6. 老版本用户启动或点「检查更新」即会自动提示升级。
 
 ## 实用功能（顶栏「实用功能」标签页）
