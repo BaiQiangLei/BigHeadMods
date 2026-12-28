@@ -93,7 +93,7 @@
                 <h3>F10 菜单中文汉化</h3>
                 <span class="badge" id="st-f10-mode">读取中…</span>
               </div>
-              <p class="desc">采用「独立汉化核心目录 + 启动器改选核心路径」方式：<strong>原目录的 vodka-continued.exe 完全不动</strong>，mods/plugins 等目录自动链接当前原版核心目录。开启时会自动识别原版核心对应的官方 commit：<strong>汉化核心版本一致则直接启用；原版升级（如 1.1.4）后会自动拉取该 commit 官方源码打中文补丁重新编译</strong>，不会退回旧版本。核心旁 <code>f10_zh.tsv</code> 可补充新词条，改完约 2 秒热生效无需重编。</p>
+              <p class="desc">中文核心直接生成为当前核心目录下的 <code>vodka-continued-zh.exe</code>（与原版的 <code>vodka-continued.exe</code> 并排，原版 exe 不动），启动器改选它启动；DLL、mods、plugins 等都在同一目录原生共用，<strong>不再另建独立目录或做文件链接</strong>。开启时自动识别原版构建版本：版本一致直接启用；原版升级后自动拉取对应版本官方源码打中文补丁重编。同目录下 <code>f10_zh.tsv</code> 可补充新词条，改完约 2 秒热生效。</p>
               <p class="path-note" id="tools-larp-path">当前核心：…</p>
               <div class="tool-btns">
                 <button class="btn btn-pink" id="btn-f10-on">开启中文 F10</button>

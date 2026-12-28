@@ -34,7 +34,7 @@
 
 ## 实用功能（顶栏「实用功能」标签页）
 
-- **F10 菜单中文汉化**：独立核心目录 + 启动器改选核心路径（原版目录不动）。开启时读取原版 `vodka-continued.exe` 内嵌的上游 commit，版本不一致则自动下载对应 commit 官方源码、打中文补丁与字体、编译匹配的中文核心；版本一致直接启用。核心旁 `f10_zh.tsv` 支持外挂词表 2 秒热重载。需本机具备 Rust 与 VS C++ 生成工具。
+- **F10 菜单中文汉化**：在当前原版核心目录下直接生成 `vodka-continued-zh.exe` 并让启动器改选它启动（原版 `vodka-continued.exe` 不动，DLL/mods/plugins 同目录原生共用，不建额外目录或链接）。编译时沿用原版完整 `VODKA-BUILD-ID` 构建号，启动器识别为完全配对核心。版本不一致则自动下载对应 commit 官方源码打中文补丁重编；同目录 `f10_zh.tsv` 支持外挂词表 2 秒热重载。需本机具备 Rust 与 VS C++ 生成工具。
 - **Modmee 共存修复**：一键写入 `lock_leave_front=1` 解决与亲密框架同装提示「Modmee 未启动」
 - **亲密框架（热咖啡）**：一键开启/关闭 `visf.dll`，一键把加减速改为 `W / S`
 - **ExtendedShops 防崩溃**：一键关闭 `npc_outfits` 和 `face_tattoos`

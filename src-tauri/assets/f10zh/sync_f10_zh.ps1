@@ -13,22 +13,25 @@ function Write-Step($msg) { Write-Output "[f10zh] $msg" }
 
 if (-not (Test-Path -LiteralPath $OrigExe)) { throw "Original core not found: $OrigExe" }
 
-function Get-CommitFromExe($path) {
+function Get-BuildStampFromExe($path) {
   $bytes = [System.IO.File]::ReadAllBytes($path)
   $text = [System.Text.Encoding]::ASCII.GetString($bytes)
-  $m = [regex]::Match($text, '[0-9a-f]{12}-20[0-9]{12}')
-  if ($m.Success) { return $m.Value.Substring(0, 12) }
+  $m = [regex]::Match($text, 'VODKA-BUILD-ID:([0-9a-f]{12}-20[0-9]{12});')
+  if ($m.Success) { return $m.Groups[1].Value }
+  $m2 = [regex]::Match($text, '[0-9a-f]{12}-20[0-9]{12}')
+  if ($m2.Success) { return $m2.Value }
   return ""
 }
 
-$commit = Get-CommitFromExe $OrigExe
-if (-not $commit) { throw "Could not find upstream build commit in original exe: $OrigExe" }
-Write-Step "Detected original core commit: $commit"
+$buildId = Get-BuildStampFromExe $OrigExe
+if (-not $buildId) { throw "Could not find upstream build ID in original exe: $OrigExe" }
+$commit = $buildId.Substring(0, 12)
+Write-Step "Detected original core build ID: $buildId"
 
 if ((Test-Path -LiteralPath $ZhExe) -and -not $Force) {
-  $zhCommit = Get-CommitFromExe $ZhExe
-  if ($zhCommit -eq $commit) {
-    Write-Step "Existing zh core already matches commit $commit (skip rebuild)."
+  $zhBuildId = Get-BuildStampFromExe $ZhExe
+  if ($zhBuildId -eq $buildId) {
+    Write-Step "Existing zh core already matches build ID $buildId (skip rebuild)."
     exit 0
   }
 }
@@ -123,7 +126,7 @@ $buildCmd = Join-Path $WorkRoot "build-$commit.cmd"
 $cmdContent = @"
 @echo off
 call "$vcvars" >nul
-set VODKA_BUILD_ID=$commit-20260101000000-zh
+set VODKA_BUILD_ID=$buildId
 set CARGO_TARGET_DIR=$TargetDir
 cd /d "$src"
 cargo build --release -p larp --bin vodka > "$logFile" 2>&1

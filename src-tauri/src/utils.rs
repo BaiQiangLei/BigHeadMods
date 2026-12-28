@@ -120,27 +120,7 @@ fn close_launcher() {
 #[cfg(not(windows))]
 fn close_launcher() {}
 
-#[cfg(windows)]
-fn make_junction(link: &Path, target: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(link)
-        .arg(target)
-        .creation_flags(0x0800_0000)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stdout).to_string())
-    }
-}
-
-#[cfg(not(windows))]
-fn make_junction(link: &Path, target: &Path) -> Result<(), String> {
-    std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
-}
+const ZH_EXE_NAME: &str = "vodka-continued-zh.exe";
 
 fn norm_rel(p: &str) -> String {
     p.replace('\\', "/")
@@ -204,11 +184,50 @@ fn get_ini_value(path: &Path, key: &str) -> Option<String> {
 }
 
 fn is_zh_larp_path(larp: &str) -> bool {
-    Path::new(larp)
-        .parent()
-        .and_then(|p| p.file_name())
+    let p = Path::new(larp);
+    if p.file_name()
+        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(ZH_EXE_NAME))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    p.parent()
+        .and_then(|d| d.file_name())
         .map(|n| n.to_string_lossy().eq_ignore_ascii_case("vodka-f10-zh-core"))
         .unwrap_or(false)
+}
+
+fn orig_core_for_larp(larp: &str, target: &str) -> PathBuf {
+    let lp = PathBuf::from(larp);
+    let is_named_zh = lp
+        .file_name()
+        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(ZH_EXE_NAME))
+        .unwrap_or(false);
+    if is_named_zh {
+        if let Some(dir) = lp.parent() {
+            let sibling = dir.join("vodka-continued.exe");
+            if sibling.is_file() {
+                return sibling;
+            }
+        }
+    }
+    if is_zh_larp_path(larp) {
+        if let Some(parent) = lp.parent() {
+            if let Ok(s) = fs::read_to_string(parent.join("original-core-path.txt")) {
+                let p = PathBuf::from(s.trim());
+                if p.is_file() {
+                    return p;
+                }
+            }
+        }
+    }
+    let plain_orig = !larp.is_empty()
+        && !is_zh_larp_path(larp)
+        && lp.parent().map(|d| d.join("vodka-continued.exe").is_file()).unwrap_or(false);
+    if plain_orig {
+        return lp;
+    }
+    PathBuf::from(target).join("vodka-continued.exe")
 }
 
 #[tauri::command]
@@ -216,22 +235,11 @@ pub fn utility_status(target: String) -> Value {
     let larp = read_larp_exe();
     let larp_path = PathBuf::from(&larp);
     let f10_zh_active = is_zh_larp_path(&larp) && larp_path.is_file();
-    let orig_dir = if f10_zh_active {
-        fs::read_to_string(larp_path.parent().unwrap_or(Path::new("")).join("original-core-path.txt"))
-            .ok()
-            .map(|s| {
-                PathBuf::from(s.trim())
-                    .parent()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_default()
-            })
-            .unwrap_or_else(|| target.clone())
-    } else {
-        larp_path
-            .parent()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| target.clone())
-    };
+    let src_exe_for_ver = orig_core_for_larp(&larp, &target);
+    let orig_dir = src_exe_for_ver
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| target.clone());
 
     let t = PathBuf::from(&target);
     let modmee_ini = t.join("plugins").join("modmee.ini");
@@ -255,21 +263,12 @@ pub fn utility_status(target: String) -> Value {
     let npc_outfits = get_ini_value(&es_ini, "npc_outfits");
     let face_tattoos = get_ini_value(&es_ini, "face_tattoos");
 
-    let src_exe_for_ver = if f10_zh_active {
-        fs::read_to_string(larp_path.parent().unwrap_or(Path::new("")).join("original-core-path.txt"))
-            .ok()
-            .map(|s| PathBuf::from(s.trim()))
-            .filter(|p| p.is_file())
-            .unwrap_or_else(|| PathBuf::from(&target).join("vodka-continued.exe"))
-    } else {
-        larp_path.clone()
-    };
     let orig_commit = build_commit_of_file(&src_exe_for_ver);
-    let zh_exe_guess = src_exe_for_ver
-        .parent()
-        .and_then(|d| d.parent())
-        .map(|p| p.join("vodka-f10-zh-core").join("vodka-continued.exe"))
-        .unwrap_or_else(|| PathBuf::from(&larp));
+    let zh_exe_guess = if f10_zh_active {
+        larp_path.clone()
+    } else {
+        src_exe_for_ver.parent().map(|d| d.join(ZH_EXE_NAME)).unwrap_or_else(|| PathBuf::from(&larp))
+    };
     let zh_commit = if zh_exe_guess.is_file() { build_commit_of_file(&zh_exe_guess) } else { None };
     let zh_version_match = orig_commit.is_some() && orig_commit == zh_commit;
 
@@ -288,6 +287,29 @@ pub fn utility_status(target: String) -> Value {
         "npcOutfits": npc_outfits,
         "faceTattoos": face_tattoos,
     })
+}
+
+fn cleanup_legacy_zh_dir(src_dir: &Path) {
+    let Some(legacy) = src_dir.parent().map(|p| p.join("vodka-f10-zh-core")) else { return };
+    if !legacy.is_dir() || legacy == src_dir {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(&legacy) {
+        for e in entries.filter_map(|e| e.ok()) {
+            let d = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name == "original-core-path.txt" {
+                let _ = fs::remove_file(&d);
+                continue;
+            }
+            if d.is_dir() {
+                let _ = fs::remove_dir(&d);
+            } else {
+                let _ = fs::remove_file(&d);
+            }
+        }
+    }
+    let _ = fs::remove_dir(&legacy);
 }
 
 #[tauri::command]
@@ -339,37 +361,12 @@ fn run_zh_sync_script(_orig_exe: &Path, _zh_exe: &Path, _work_root: &Path) -> Re
 
 fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
     let larp = read_larp_exe();
-    let cur_larp_path = PathBuf::from(&larp);
-    let src_dir = if is_zh_larp_path(&larp) && cur_larp_path.is_file() {
-        let rec = cur_larp_path
-            .parent()
-            .map(|p| p.join("original-core-path.txt"))
-            .unwrap_or_default();
-        fs::read_to_string(&rec)
-            .ok()
-            .map(|s| s.trim().to_string())
-            .and_then(|s| {
-                if s.is_empty() { None } else { PathBuf::from(s).parent().map(|p| p.to_path_buf()) }
-            })
-            .filter(|d| d.join("vodka-continued.exe").is_file())
-            .unwrap_or_else(|| PathBuf::from(&target))
-    } else if !larp.is_empty() && cur_larp_path.parent().map(|p| p.join("vodka-continued.exe").is_file()).unwrap_or(false) {
-        cur_larp_path.parent().unwrap().to_path_buf()
-    } else {
-        PathBuf::from(&target)
-    };
-
-    let orig_exe = src_dir.join("vodka-continued.exe");
+    let orig_exe = orig_core_for_larp(&larp, &target);
     if !orig_exe.is_file() {
         return Err(format!("在原目录没有找到 vodka-continued.exe: {}", orig_exe.display()));
     }
-
-    let dst_dir = src_dir
-        .parent()
-        .unwrap_or(Path::new("C:\\"))
-        .join("vodka-f10-zh-core");
-    fs::create_dir_all(&dst_dir).map_err(|e| format!("创建独立汉化目录失败: {e}"))?;
-    let zh_exe = dst_dir.join("vodka-continued.exe");
+    let src_dir = orig_exe.parent().unwrap().to_path_buf();
+    let zh_exe = src_dir.join(ZH_EXE_NAME);
 
     let orig_commit = build_commit_of_file(&orig_exe);
     let zh_commit = if zh_exe.is_file() { build_commit_of_file(&zh_exe) } else { None };
@@ -382,68 +379,22 @@ fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
             .join("vodka-f10-zh-build");
         run_zh_sync_script(&orig_exe, &zh_exe, &work_root)?;
         rebuilt = true;
-    } else {
-        close_launcher();
     }
 
-    let keep_names = [
-        "vodka-continued.exe",
-        "original-core-path.txt",
-        "f10_zh.tsv",
-        "OFL-NotoSansSC.txt",
-        "logs",
-        ".mod-pack-cache",
-    ];
-    for entry in fs::read_dir(&dst_dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if keep_names.contains(&name.as_str()) || name.contains("备份") || name.contains(".bak") {
-            continue;
-        }
-        let d = entry.path();
-        if d.is_dir() {
-            let _ = fs::remove_dir(&d);
-        } else {
-            let _ = fs::remove_file(&d);
-        }
-    }
-
-    for entry in fs::read_dir(&src_dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name == "logs" || name == ".mod-pack-cache" {
-            continue;
-        }
-        let s = entry.path();
-        let d = dst_dir.join(&name);
-        if s.is_dir() {
-            let _ = make_junction(&d, &s);
-        } else if s.is_file()
-            && name != "vodka-continued.exe"
-            && name != "vodka-continued-launcher.exe"
-            && !name.ends_with(".log")
-            && !name.ends_with(".lock")
-            && !name.ends_with(".part")
-            && !name.contains(".bak")
-        {
-            if fs::hard_link(&s, &d).is_err() {
-                let _ = fs::copy(&s, &d);
-            }
-        }
-    }
-
-    fs::write(dst_dir.join("original-core-path.txt"), orig_exe.to_string_lossy().as_bytes())
-        .map_err(|e| e.to_string())?;
+    close_launcher();
     write_larp_exe(&zh_exe.to_string_lossy())?;
+    cleanup_legacy_zh_dir(&src_dir);
 
-    let ver_info = orig_commit.map(|c| format!("（匹配 commit {c}）")).unwrap_or_default();
+    let ver_info = orig_commit.map(|c| format!("（匹配版本 {c}）")).unwrap_or_default();
     if rebuilt {
         Ok(format!(
-            "已按当前原版核心版本自动编译并开启中文 F10 {ver_info}（原目录未改动）。请重新打开 Vodka 启动器开始游戏。"
+            "已按原版版本自动编译中文核心并放到当前核心目录 {ver_info}（原 vodka-continued.exe 未动），启动器已切换到 {}。请重新打开 Vodka 启动器开始游戏。",
+            zh_exe.display()
         ))
     } else {
         Ok(format!(
-            "已开启中文 F10 {ver_info}，核心版本与原版一致（原文件未动）。请重新打开 Vodka 启动器开始游戏。"
+            "已开启中文 F10 {ver_info}，直接启动当前核心目录下的 {}（原文件未动）。请重新打开 Vodka 启动器开始游戏。",
+            zh_exe.display()
         ))
     }
 }
@@ -452,26 +403,15 @@ fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
 pub fn f10_zh_disable(target: String) -> Result<String, String> {
     close_launcher();
     let larp = read_larp_exe();
-    let larp_path = PathBuf::from(&larp);
-
-    let mut orig_exe = String::new();
-    if is_zh_larp_path(&larp) {
-        if let Some(parent) = larp_path.parent() {
-            let rec = parent.join("original-core-path.txt");
-            if let Ok(s) = fs::read_to_string(&rec) {
-                orig_exe = s.trim().to_string();
-            }
-        }
+    let orig_exe = orig_core_for_larp(&larp, &target);
+    if !orig_exe.is_file() {
+        return Err(format!(
+            "找不到原版核心文件，请手动在启动器设置里选择原版 vodka-continued.exe: {}",
+            orig_exe.display()
+        ));
     }
-    if orig_exe.is_empty() {
-        let base = PathBuf::from(&target);
-        orig_exe = base.join("vodka-continued.exe").to_string_lossy().to_string();
-    }
-    if !Path::new(&orig_exe).is_file() {
-        return Err(format!("找不到原版核心文件，请手动在启动器设置里选择原版 vodka-continued.exe: {}", orig_exe));
-    }
-    write_larp_exe(&orig_exe)?;
-    Ok(format!("已切回原版英文核心：{}。重新打开 Vodka 启动器即可。", orig_exe))
+    write_larp_exe(&orig_exe.to_string_lossy())?;
+    Ok(format!("已切回原版英文核心：{}。重新打开 Vodka 启动器即可。", orig_exe.display()))
 }
 
 #[tauri::command]
@@ -570,5 +510,24 @@ mod tests {
             Some("b2676aa62d76".to_string())
         );
         assert_eq!(build_commit_from_bytes(b"short"), None);
+    }
+
+    #[test]
+    fn orig_core_for_zh_sibling_and_legacy_folder() {
+        let root = std::env::temp_dir().join(format!("bhm-orig-core-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let core_dir = root.join("core-v1.1.4");
+        fs::create_dir_all(&core_dir).unwrap();
+        fs::write(core_dir.join("vodka-continued.exe"), b"orig").unwrap();
+        fs::write(core_dir.join(ZH_EXE_NAME), b"zh").unwrap();
+        assert_eq!(orig_core_for_larp(&core_dir.join(ZH_EXE_NAME).to_string_lossy(), ""), core_dir.join("vodka-continued.exe"));
+        assert_eq!(orig_core_for_larp(&core_dir.join("vodka-continued.exe").to_string_lossy(), ""), core_dir.join("vodka-continued.exe"));
+
+        let legacy = root.join("vodka-f10-zh-core");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("vodka-continued.exe"), b"legacy").unwrap();
+        fs::write(legacy.join("original-core-path.txt"), core_dir.join("vodka-continued.exe").to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(orig_core_for_larp(&legacy.join("vodka-continued.exe").to_string_lossy(), ""), core_dir.join("vodka-continued.exe"));
+        let _ = fs::remove_dir_all(&root);
     }
 }
