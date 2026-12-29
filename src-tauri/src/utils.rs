@@ -1,6 +1,7 @@
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::Emitter;
 
 fn f10zh_toolkit_files() -> Vec<(&'static str, &'static [u8])> {
     vec![
@@ -58,6 +59,42 @@ fn build_commit_from_bytes(bytes: &[u8]) -> Option<String> {
 
 fn build_commit_of_file(p: &Path) -> Option<String> {
     fs::read(p).ok().and_then(|b| build_commit_from_bytes(&b))
+}
+
+fn build_stamp_from_bytes(bytes: &[u8]) -> Option<String> {
+    let s = String::from_utf8_lossy(bytes);
+    if let Some(pos) = s.find("VODKA-BUILD-ID:") {
+        let tail = &s[pos + "VODKA-BUILD-ID:".len()..];
+        if tail.len() >= 27 {
+            let cand = &tail[..27];
+            if is_valid_stamp(cand) {
+                return Some(cand.to_string());
+            }
+        }
+    }
+    let n = bytes.len();
+    for i in 12..n.saturating_sub(15) {
+        if bytes[i] == b'-' && bytes[i + 1] == b'2' && bytes[i + 2] == b'0' {
+            let pre = &bytes[i - 12..i];
+            let post = &bytes[i + 3..i + 15];
+            if pre.iter().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) && post.iter().all(u8::is_ascii_digit) {
+                return Some(String::from_utf8_lossy(&bytes[i - 12..i + 15]).to_string());
+            }
+        }
+    }
+    None
+}
+
+fn is_valid_stamp(cand: &str) -> bool {
+    let b = cand.as_bytes();
+    b.len() == 27
+        && b[..12].iter().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        && b[12] == b'-'
+        && b[13..27].iter().all(u8::is_ascii_digit)
+}
+
+fn build_stamp_of_file(p: &Path) -> Option<String> {
+    fs::read(p).ok().and_then(|b| build_stamp_from_bytes(&b))
 }
 
 fn launcher_config_path() -> PathBuf {
@@ -270,7 +307,13 @@ pub fn utility_status(target: String) -> Value {
         src_exe_for_ver.parent().map(|d| d.join(ZH_EXE_NAME)).unwrap_or_else(|| PathBuf::from(&larp))
     };
     let zh_commit = if zh_exe_guess.is_file() { build_commit_of_file(&zh_exe_guess) } else { None };
-    let zh_version_match = orig_commit.is_some() && orig_commit == zh_commit;
+    let orig_stamp = build_stamp_of_file(&src_exe_for_ver);
+    let zh_stamp = if zh_exe_guess.is_file() { build_stamp_of_file(&zh_exe_guess) } else { None };
+    let zh_version_match = if orig_stamp.is_some() && zh_stamp.is_some() {
+        orig_stamp == zh_stamp
+    } else {
+        orig_commit.is_some() && orig_commit == zh_commit
+    };
 
     json!({
         "larpExe": larp,
@@ -312,11 +355,71 @@ fn cleanup_legacy_zh_dir(src_dir: &Path) {
     let _ = fs::remove_dir(&legacy);
 }
 
+fn lookup_prebuilt_zh(map_val: Option<&Value>, stamp: Option<&str>, commit: Option<&str>) -> Option<Value> {
+    let obj = map_val.and_then(|v| v.as_object())?;
+    if let Some(st) = stamp {
+        if let Some(v) = obj.get(st) {
+            return Some(v.clone());
+        }
+    }
+    if let Some(c) = commit {
+        for (k, v) in obj {
+            if k.starts_with(&format!("{c}-")) || v.get("build").and_then(|x| x.as_str()) == Some(c) {
+                return Some(v.clone());
+            }
+        }
+    }
+    None
+}
+
+fn fetch_fresh_zh_manifest(proxy: &str) -> Option<Value> {
+    use std::time::Duration;
+    let client = crate::net::blocking_client(proxy).ok()?;
+    let urls = [
+        "https://raw.githubusercontent.com/BaiQiangLei/bighead-mods/main/manifest.json",
+        crate::config::DEFAULT_MANIFEST_URL,
+    ];
+    for u in urls {
+        let res = client.get(u).timeout(Duration::from_secs(20)).send();
+        if let Ok(resp) = res {
+            if resp.status().is_success() {
+                if let Ok(text) = resp.text() {
+                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                        if v.get("f10_zh_cores").is_some() {
+                            return Some(v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn ensure_f10_zh_tsv(dir: &Path) {
+    let p = dir.join("f10_zh.tsv");
+    if !p.exists() {
+        let _ = fs::write(p, b"# extra F10 translations (Tab separated, hot-reloaded every 2s)\n");
+    }
+}
+
 #[tauri::command]
-pub async fn f10_zh_enable(target: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || f10_zh_enable_blocking(target))
-        .await
-        .map_err(|e| format!("汉化任务异常中断: {e}"))?
+pub async fn f10_zh_enable(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, std::sync::Arc<crate::Shared>>,
+    target: String,
+) -> Result<String, String> {
+    let manifest = state.manifest.lock().unwrap().clone();
+    let proxy = state.cfg.lock().unwrap().proxy.clone();
+    let app_log = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let log = move |msg: String| {
+            let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
+        };
+        f10_zh_enable_blocking(target, manifest, proxy, &log)
+    })
+    .await
+    .map_err(|e| format!("汉化任务异常中断: {e}"))?
 }
 
 #[cfg(windows)]
@@ -340,13 +443,11 @@ fn run_zh_sync_script(orig_exe: &Path, zh_exe: &Path, work_root: &Path) -> Resul
         .output()
         .map_err(|e| format!("无法启动汉化同步脚本: {e}"))?;
     let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.push('\n');
     text.push_str(&String::from_utf8_lossy(&out.stderr));
     if !out.status.success() {
-        let tail: Vec<&str> = text.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect();
-        return Err(format!(
-            "自动编译匹配版本的中文核心失败（已保持原状，未替换旧版）。请确认本机已安装 Rust 与 VS C++ 生成工具。错误摘要：\n{}",
-            tail.join("\n")
-        ));
+        let clean = clean_ps_error_summary(&text);
+        return Err(clean);
     }
     if !zh_exe.is_file() {
         return Err(format!("同步脚本结束但未生成核心文件: {}", zh_exe.display()));
@@ -354,12 +455,36 @@ fn run_zh_sync_script(orig_exe: &Path, zh_exe: &Path, work_root: &Path) -> Resul
     Ok(text)
 }
 
-#[cfg(not(windows))]
-fn run_zh_sync_script(_orig_exe: &Path, _zh_exe: &Path, _work_root: &Path) -> Result<String, String> {
-    Err("F10 中文核心自动编译目前仅支持 Windows".to_string())
+fn clean_ps_error_summary(text: &str) -> String {
+    let filtered: Vec<&str> = text
+        .lines()
+        .map(|l| l.trim_end())
+        .filter(|l| {
+            let s = l.trim_start();
+            !s.is_empty()
+                && !s.starts_with('+')
+                && !s.starts_with("At ")
+                && !s.starts_with("CategoryInfo")
+                && !s.starts_with("FullyQualifiedErrorId")
+                && !l.contains("所在位置")
+                && !s.starts_with("PSMessageDetails")
+        })
+        .collect();
+    let start = filtered.len().saturating_sub(8);
+    filtered[start..].join("\n")
 }
 
-fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
+#[cfg(not(windows))]
+fn run_zh_sync_script(_orig_exe: &Path, _zh_exe: &Path, _work_root: &Path) -> Result<String, String> {
+    Err("本机编译仅支持 Windows".to_string())
+}
+
+fn f10_zh_enable_blocking(
+    target: String,
+    manifest: Option<Value>,
+    proxy: String,
+    log: &dyn Fn(String),
+) -> Result<String, String> {
     let larp = read_larp_exe();
     let orig_exe = orig_core_for_larp(&larp, &target);
     if !orig_exe.is_file() {
@@ -370,15 +495,85 @@ fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
 
     let orig_commit = build_commit_of_file(&orig_exe);
     let zh_commit = if zh_exe.is_file() { build_commit_of_file(&zh_exe) } else { None };
-    let mut rebuilt = false;
-    if orig_commit.is_none() || zh_commit.as_ref() != orig_commit.as_ref() {
+    let orig_stamp = build_stamp_of_file(&orig_exe);
+    let zh_stamp = if zh_exe.is_file() { build_stamp_of_file(&zh_exe) } else { None };
+    let already_match = if orig_stamp.is_some() && zh_stamp.is_some() {
+        orig_stamp == zh_stamp
+    } else {
+        orig_commit.is_some() && orig_commit == zh_commit
+    };
+
+    let mut mode = "已存在";
+
+    if !already_match {
         close_launcher();
-        let work_root = src_dir
-            .parent()
-            .unwrap_or(Path::new("C:\\"))
-            .join("vodka-f10-zh-build");
-        run_zh_sync_script(&orig_exe, &zh_exe, &work_root)?;
-        rebuilt = true;
+        let mut prebuilt = lookup_prebuilt_zh(manifest.as_ref().and_then(|m| m.get("f10_zh_cores")), orig_stamp.as_deref(), orig_commit.as_deref());
+        if prebuilt.is_none() {
+            log("[汉化] 本地缓存清单未包含该版本预编译核心信息，正在拉取最新清单…".to_string());
+            if let Some(fresh) = fetch_fresh_zh_manifest(&proxy) {
+                prebuilt = lookup_prebuilt_zh(fresh.get("f10_zh_cores"), orig_stamp.as_deref(), orig_commit.as_deref());
+            }
+        }
+
+        let mut got_prebuilt = false;
+        if let Some(pre) = prebuilt {
+            let url = pre.get("url").and_then(|x| x.as_str()).unwrap_or("");
+            let want_sha = pre.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+            let ver = pre.get("version").and_then(|x| x.as_str()).unwrap_or("");
+            if !url.is_empty() {
+                log(format!("[汉化] 找到匹配版本 v{ver} 的在线预编译中文核心，直接下载（无需本机安装编译环境）…"));
+                match crate::net::blocking_client(&proxy)
+                    .map_err(|e| format!("创建下载客户端失败: {e}"))
+                    .and_then(|client| crate::net::download_to_file(&client, url, &zh_exe, &format!("中文核心 v{ver}"), log))
+                {
+                    Ok(()) => {
+                        if !want_sha.is_empty() {
+                            let got = crate::engine::sha256_of(&zh_exe)?;
+                            if !got.eq_ignore_ascii_case(want_sha) {
+                                let _ = fs::remove_file(&zh_exe);
+                                log("[汉化] 预编译核心 SHA-256 校验不符，已删除并尝试备用方式".to_string());
+                            } else {
+                                got_prebuilt = true;
+                            }
+                        } else {
+                            got_prebuilt = true;
+                        }
+                    }
+                    Err(e) => {
+                        log(format!("[汉化] 在线预编译核心下载失败（{e}），尝试本机编译回退…"));
+                    }
+                }
+            }
+        }
+
+        if got_prebuilt {
+            ensure_f10_zh_tsv(&src_dir);
+            mode = "在线预编译";
+        } else {
+            log("[汉化] 未获取到预编译核心，尝试使用本机编译工具链编译（需已安装 Rust 与 VS C++ 工具）…".to_string());
+            close_launcher();
+            let work_root = src_dir
+                .parent()
+                .unwrap_or(Path::new("C:\\"))
+                .join("vodka-f10-zh-build");
+            match run_zh_sync_script(&orig_exe, &zh_exe, &work_root) {
+                Ok(_) => {
+                    ensure_f10_zh_tsv(&src_dir);
+                    mode = "本机编译";
+                }
+                Err(e) => {
+                    let id_desc = orig_stamp.clone().unwrap_or_else(|| orig_commit.clone().unwrap_or_else(|| "未知".into()));
+                    let hint = if e.contains("cargo.exe not found") || e.contains("not found") && e.contains("cargo") {
+                        "本机未安装 Rust 编译环境，无法现场编译（普通客户机请由作者补充该版本的在线预编译包）。"
+                    } else {
+                        "本机编译也未成功。"
+                    };
+                    return Err(format!(
+                        "当前原版构建（{id_desc}）暂未匹配到在线预编译中文核心，{hint}已保持启动器原核心不变。你可以先点击「切回英文原版」正常游戏，或联系作者补充该版本的中文核心。\n技术详情：{e}"
+                    ));
+                }
+            }
+        }
     }
 
     close_launcher();
@@ -386,16 +581,19 @@ fn f10_zh_enable_blocking(target: String) -> Result<String, String> {
     cleanup_legacy_zh_dir(&src_dir);
 
     let ver_info = orig_commit.map(|c| format!("（匹配版本 {c}）")).unwrap_or_default();
-    if rebuilt {
-        Ok(format!(
-            "已按原版版本自动编译中文核心并放到当前核心目录 {ver_info}（原 vodka-continued.exe 未动），启动器已切换到 {}。请重新打开 Vodka 启动器开始游戏。",
+    match mode {
+        "在线预编译" => Ok(format!(
+            "已在线下载并开启中文 F10 {ver_info}（免编译），中文核心已放到当前核心目录 {}（原 vodka-continued.exe 未动）。请重新打开 Vodka 启动器开始游戏。",
             zh_exe.display()
-        ))
-    } else {
-        Ok(format!(
+        )),
+        "本机编译" => Ok(format!(
+            "已按原版版本本机编译并开启中文 F10 {ver_info}（原 vodka-continued.exe 未动），启动器已切换到 {}。请重新打开 Vodka 启动器开始游戏。",
+            zh_exe.display()
+        )),
+        _ => Ok(format!(
             "已开启中文 F10 {ver_info}，直接启动当前核心目录下的 {}（原文件未动）。请重新打开 Vodka 启动器开始游戏。",
             zh_exe.display()
-        ))
+        )),
     }
 }
 
@@ -510,6 +708,26 @@ mod tests {
             Some("b2676aa62d76".to_string())
         );
         assert_eq!(build_commit_from_bytes(b"short"), None);
+    }
+
+    #[test]
+    fn build_stamp_and_prebuilt_lookup() {
+        let stamp = build_stamp_from_bytes(b"MZ... VODKA-BUILD-ID:b2676aa62d76-20261227191950; xyz").unwrap();
+        assert_eq!(stamp, "b2676aa62d76-20261227191950");
+        assert_eq!(build_stamp_from_bytes(b"MZ... b2676aa62d76-20261227191950 xx").as_deref(), Some("b2676aa62d76-20261227191950"));
+
+        let map: Value = serde_json::from_str(r#"{"b2676aa62d76-20261227191950":{"version":"1.1.3","url":"https://example/a.exe"}}"#).unwrap();
+        assert!(lookup_prebuilt_zh(Some(&map), Some("b2676aa62d76-20261227191950"), Some("b2676aa62d76")).is_some());
+        assert!(lookup_prebuilt_zh(Some(&map), None, Some("b2676aa62d76")).is_some());
+        assert!(lookup_prebuilt_zh(Some(&map), None, Some("ffffffffffff")).is_none());
+    }
+
+    #[test]
+    fn clean_ps_error_summary_strips_noise_lines() {
+        let s = "line ok\r\n+ bad ps code\r\n所在位置 C:\\a.ps1:1 字符: 1\r\ncargo.exe not found (Rust toolchain missing)\r\n";
+        let c = clean_ps_error_summary(s);
+        assert!(c.contains("cargo.exe not found"), "missing main error: {c}");
+        assert!(!c.contains("所在位置") && !c.contains("+ bad"), "noise not stripped: {c}");
     }
 
     #[test]

@@ -7,6 +7,8 @@ param(
   [switch]$Force
 )
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+$OutputEncoding = [System.Text.Encoding]::UTF8
 if ([string]::IsNullOrWhiteSpace($ToolkitDir)) { $ToolkitDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 
 function Write-Step($msg) { Write-Output "[f10zh] $msg" }
@@ -40,7 +42,7 @@ $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
 if ((Get-Command cargo.exe -ErrorAction SilentlyContinue) -eq $null -and (Test-Path (Join-Path $cargoBin "cargo.exe"))) {
   $env:PATH = "$cargoBin;$env:PATH"
 }
-if ((Get-Command cargo.exe -ErrorAction SilentlyContinue) -eq $null) { throw "cargo.exe not found. Install Rust toolchain first." }
+if ((Get-Command cargo.exe -ErrorAction SilentlyContinue) -eq $null) { throw "cargo.exe not found (Rust toolchain missing)" }
 if ((Get-Command git.exe -ErrorAction SilentlyContinue) -eq $null) { throw "git.exe not found." }
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

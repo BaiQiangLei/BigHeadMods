@@ -413,7 +413,8 @@ async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: st
   if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = true;
   try {
     if (cmd === "f10_zh_enable") {
-      setStatus("正在开启中文 F10：若原版核心已升级，会自动拉取对应版本源码编译，首次约需几分钟，请勿关闭窗口…");
+      setLogExpanded(true);
+      setStatus("正在开启中文 F10：优先在线下载匹配版本的成品中文核心（免编译），无预编译包时再尝试本机编译…");
     }
     const msg = await invoke<string>(cmd, args);
     setStatus(msg);

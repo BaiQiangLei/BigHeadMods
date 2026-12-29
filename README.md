@@ -30,7 +30,8 @@ BigHeadMods（简称 BHM）是一个面向 Vodka / Vodka Continued 游戏环境�
 - **F10 菜单中文汉化（随原版版本自动匹配）**
   - 直接在**当前原版核心目录内**生成 `vodka-continued-zh.exe`，与原版 `vodka-continued.exe` 并排，启动器改选它启动；原版 exe 完全不动，不另建独立目录、不做文件链接，DLL 与 mods/plugins 同目录原生共用。
   - 编译时沿用原版完整 `VODKA-BUILD-ID`，启动器识别为**完全配对核心**，不弹版本不一致提示。
-  - 开启时自动识别原版核心构建版本：一致则秒切；原版升级（如 1.1.4）后自动拉取对应版本官方源码打中文补丁重新编译，不会退回旧版（需本机具备 Rust 与 VS C++ 生成工具）。
+  - 开启时自动识别原版核心的精确构建号 `VODKA-BUILD-ID`：**优先按构建号在线下载预编译好的成品中文核心（普通客户机无需安装 Rust / VS 编译环境）**，并校验 SHA-256；暂未收录预编译包的版本才回退本机源码编译（回退方式需本机具备 Rust 与 VS C++ 生成工具）。
+  - 预编译核心与映射表维护方式：预编译核心上传到 `BaiQiangLei/BigHeadMods` 的 `f10-zh-core` Release（发版时设为非 Latest），并在清单 `manifest.json` 顶层 `f10_zh_cores` 中以精确构建号为键登记 `{ version, url, sha256 }`。
   - 内置中文字体与精确/模板词库渲染，核心同目录 `f10_zh.tsv` 支持外挂词表 **2 秒热重载**，补翻词条无需重编；一键切回英文原版。
 - **Modmee 共存修复**：一键写入 `plugins\modmee.ini` 的 `lock_leave_front=1`，解决与亲密框架同装时提示「Modmee 未启动」。
 - **亲密框架（热咖啡）控制**：一键开启/关闭 `mods\visf.dll`（改名 `.disabled` 安全停用），一键把加减速按键改为 `W / S`。
