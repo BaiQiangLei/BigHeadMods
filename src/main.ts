@@ -306,11 +306,81 @@ async function checkAppUpdate(silent: boolean) {
   }
 }
 
+let lastLogHeight = 136;
+try {
+  const saved = Number(localStorage.getItem("bhm.logHeight"));
+  if (saved >= 60) lastLogHeight = saved;
+} catch {}
+
+function maxLogHeight() {
+  return Math.max(160, Math.min(window.innerHeight - 360, Math.round(window.innerHeight * 0.7)));
+}
+
+function applyLogHeight(h: number, persist = false) {
+  const card = document.getElementById("log-card") as HTMLElement;
+  const clamped = Math.min(maxLogHeight(), Math.max(34, Math.round(h)));
+  if (clamped <= 40) {
+    logCollapsed = true;
+    card.classList.add("collapsed");
+    card.style.height = "34px";
+    document.getElementById("btn-log-toggle")!.textContent = "展开";
+  } else {
+    logCollapsed = false;
+    card.classList.remove("collapsed");
+    card.style.height = `${clamped}px`;
+    lastLogHeight = clamped;
+    document.getElementById("btn-log-toggle")!.textContent = "收起";
+    if (persist) {
+      try { localStorage.setItem("bhm.logHeight", String(clamped)); } catch {}
+    }
+  }
+}
+
 function setLogExpanded(expanded: boolean) {
-  logCollapsed = !expanded;
-  const card = document.getElementById("log-card")!;
-  card.classList.toggle("collapsed", logCollapsed);
-  document.getElementById("btn-log-toggle")!.textContent = logCollapsed ? "展开" : "收起";
+  const card = document.getElementById("log-card") as HTMLElement;
+  if (!expanded && !logCollapsed) {
+    const cur = card.getBoundingClientRect().height;
+    if (cur >= 60) lastLogHeight = cur;
+  }
+  applyLogHeight(expanded ? lastLogHeight : 34, true);
+}
+
+function setupLogResize() {
+  applyLogHeight(lastLogHeight);
+  const card = document.getElementById("log-card") as HTMLElement;
+  const head = card.querySelector(".log-head") as HTMLElement;
+
+  head.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = card.getBoundingClientRect().height;
+    const onMove = (ev: PointerEvent) => {
+      applyLogHeight(startH + (startY - ev.clientY));
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      applyLogHeight(startH + (startY - ev.clientY), true);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+
+  // 兼容原生右下角 resize 手柄：拖动结束后记住高度
+  let roTimer: number | undefined;
+  const ro = new ResizeObserver(() => {
+    window.clearTimeout(roTimer);
+    roTimer = window.setTimeout(() => {
+      if (logCollapsed) return;
+      const h = card.getBoundingClientRect().height;
+      if (h >= 60 && Math.abs(h - lastLogHeight) > 1) {
+        lastLogHeight = h;
+        try { localStorage.setItem("bhm.logHeight", String(Math.round(h))); } catch {}
+      }
+    }, 150);
+  });
+  ro.observe(card);
 }
 
 function setupWindowControls() {
@@ -642,12 +712,34 @@ function setupUiEvents() {
     }
   });
 
+  setupLogResize();
+
   document.getElementById("btn-view-project")!.addEventListener("click", async () => {
     try {
       await invoke("open_url", { url: "https://github.com/BaiQiangLei/BigHeadMods" });
     } catch (e) {
       setStatus(`打开项目页面失败: ${e}`);
     }
+  });
+
+  document.getElementById("btn-qq-group")!.addEventListener("click", async () => {
+    const qq = "1132587908";
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(qq);
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = qq;
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {}
+    }
+    setStatus(ok ? `QQ 群号 ${qq} 已复制，可直接去 QQ 搜索加入` : `QQ 群号：${qq}`);
+    appendLog(`QQ 群号：${qq}${ok ? "（已复制）" : ""}`);
   });
 
   document.getElementById("btn-log-clear")!.addEventListener("click", () => {
