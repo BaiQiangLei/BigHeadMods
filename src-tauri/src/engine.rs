@@ -514,16 +514,32 @@ fn install_one(
                 }
             }
             let inst_path = found.ok_or_else(|| format!("包内找不到安装器: {installer_name}"))?;
-            let mut args: Vec<String> = entry
+            let args_raw: Vec<String> = entry
                 .get("installer_args")
                 .and_then(|a| a.as_array())
                 .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
                 .unwrap_or_default();
-            args.push(target.to_string_lossy().to_string());
+            let needs_game = args_raw.iter().any(|a| a.contains("{game_dir}"));
+            let game_dir = if needs_game { Some(resolve_game_dir(target)?) } else { None };
+            let target_str = target.to_string_lossy().to_string();
+            let game_str = game_dir.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            let used_ph = args_raw.iter().any(|a| a.contains("{target}") || a.contains("{game_dir}"));
+            let mut args: Vec<String> = args_raw
+                .into_iter()
+                .map(|a| a.replace("{target}", &target_str).replace("{game_dir}", &game_str))
+                .collect();
+            if !used_ph {
+                args.push(target_str);
+            }
 
-            log(format!("[安装器] 正在运行官方安装脚本 {installer_name}（已启用执行策略绕过与 UTF-8 输出）…"));
+            let note = v_str(&entry, "installer_note");
+            if !note.is_empty() {
+                log(format!("[安装器] {note}"));
+            } else {
+                log(format!("[安装器] 正在运行官方安装程序 {installer_name}（非交互模式）…"));
+            }
             let (code, text) = run_installer_script(&inst_path, &args)?;
-            log_script_lines(&text, "[安装器]", 12, log);
+            log_script_lines(&text, "[安装器]", 40, log);
             if code != 0 {
                 let tail = tail_lines(&text, 8).join(" | ");
                 return Err(format!(
@@ -797,14 +813,66 @@ fn log_script_lines(text: &str, tag: &str, max_lines: usize, log: &dyn Fn(String
     }
 }
 
+pub(crate) fn resolve_game_dir(target: &Path) -> Result<PathBuf, String> {
+    if target.join("game_scarlett_master.exe").is_file() {
+        return Ok(target.to_path_buf());
+    }
+    let target_str = target.to_string_lossy();
+    let mut fallback: Option<PathBuf> = None;
+    for key in ["APPDATA", "LOCALAPPDATA"] {
+        if let Ok(base) = std::env::var(key) {
+            for sub in ["app.skuza.vodka", "VODKA", "app.tequila.launcher"] {
+                let cfg = Path::new(&base).join(sub).join("launcher-config.json");
+                let Ok(text) = fs::read_to_string(&cfg) else { continue };
+                let Ok(val) = serde_json::from_str::<Value>(&text) else { continue };
+                let Some(paths) = val.get("paths") else { continue };
+                let Some(gd) = paths.get("gameDir").or_else(|| paths.get("game_dir")).and_then(|v| v.as_str()) else { continue };
+                if gd.trim().is_empty() {
+                    continue;
+                }
+                let gd_path = PathBuf::from(gd);
+                if !gd_path.join("game_scarlett_master.exe").is_file() {
+                    continue;
+                }
+                if let Some(larp_exe) = paths.get("larpExe").or_else(|| paths.get("larp_exe")).and_then(|v| v.as_str()) {
+                    if let Some(parent) = PathBuf::from(larp_exe).parent() {
+                        if parent.to_string_lossy().eq_ignore_ascii_case(&target_str) {
+                            return Ok(gd_path);
+                        }
+                    }
+                }
+                if fallback.is_none() {
+                    fallback = Some(gd_path);
+                }
+            }
+        }
+    }
+    if let Some(gd) = fallback {
+        return Ok(gd);
+    }
+    if let Some(parent) = target.parent() {
+        for cand in [parent.join("GAME").join("GTAVI"), parent.join("GTAVI")] {
+            if cand.join("game_scarlett_master.exe").is_file() {
+                return Ok(cand);
+            }
+        }
+    }
+    Err("未找到游戏本体目录（含 game_scarlett_master.exe）。请先在 Vodka 启动器里确认游戏目录已正确配置。".to_string())
+}
+
 fn run_installer_script(script: &Path, args: &[String]) -> Result<(i32, String), String> {
     let ext = script.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext != "cmd" && ext != "bat" {
-        let out = std::process::Command::new(script)
-            .args(args)
+        let mut cmd = std::process::Command::new(script);
+        cmd.args(args)
             .current_dir(script.parent().unwrap_or_else(|| Path::new(".")))
-            .output()
-            .map_err(|e| format!("启动安装器失败: {e}"))?;
+            .stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let out = cmd.output().map_err(|e| format!("启动安装器失败: {e}"))?;
         let mut text = String::from_utf8_lossy(&out.stdout).to_string();
         text.push_str(&String::from_utf8_lossy(&out.stderr));
         return Ok((out.status.code().unwrap_or(-1), strip_ansi(&text)));
@@ -895,16 +963,32 @@ fn uninstall_installer_entry(
         }
     };
     let _ = ex_dir;
-    log(format!("[卸载] 调用 {installer_name} 官方非交互卸载器清理 {mid}（自动恢复代理 DLL 备份、保留用户改过的文件）…"));
+    let custom_un_args = entry.get("uninstall_args").and_then(|a| a.as_array()).map(|arr| {
+        arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect::<Vec<String>>()
+    });
+    let needs_game_u = custom_un_args.as_ref().map(|a| a.iter().any(|s| s.contains("{game_dir}"))).unwrap_or(false);
+    let game_str = if needs_game_u { resolve_game_dir(target)?.to_string_lossy().to_string() } else { String::new() };
+    let target_str = target.to_string_lossy().to_string();
+    let custom_mode = custom_un_args.is_some();
+    let args: Vec<String> = match custom_un_args {
+        Some(list) => list.into_iter().map(|s| s.replace("{target}", &target_str).replace("{game_dir}", &game_str)).collect(),
+        None => vec!["/uninstall".to_string(), target_str],
+    };
+    let un_note = v_str(&entry, "uninstall_note");
+    if !un_note.is_empty() {
+        log(format!("[卸载] {un_note}"));
+    } else {
+        log(format!("[卸载] 调用 {installer_name} 官方卸载器清理 {mid}…"));
+    }
 
-    let args = vec!["/uninstall".to_string(), target.to_string_lossy().to_string()];
     let (code, text) = run_installer_script(&script, &args)?;
     log_script_lines(&text, "[官方卸载]", 40, log);
 
     let _ = fs::remove_dir_all(&temp_base);
-    if code == 0 || code == 4 {
-        if code == 4 {
-            log(format!("[提示] {mid} 官方卸载器未检测到已安装的 VISE 文件（视为已卸载）。"));
+    let ok = if custom_mode { code == 0 } else { code == 0 || code == 4 };
+    if ok {
+        if code == 4 && !custom_mode {
+            log(format!("[提示] {mid} 官方卸载器未检测到已安装的文件（视为已卸载）。"));
         }
         Ok(())
     } else {
