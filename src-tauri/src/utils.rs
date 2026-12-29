@@ -504,10 +504,25 @@ fn f10_zh_enable_blocking(
     };
 
     let mut mode = "已存在";
+    let mut need_fetch = !already_match;
+    let mut prebuilt = lookup_prebuilt_zh(manifest.as_ref().and_then(|m| m.get("f10_zh_cores")), orig_stamp.as_deref(), orig_commit.as_deref());
 
-    if !already_match {
+    if already_match {
+        if let Some(pre) = prebuilt.as_ref() {
+            let want_sha = pre.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+            if !want_sha.is_empty() {
+                if let Ok(got_sha) = crate::engine::sha256_of(&zh_exe) {
+                    if !got_sha.eq_ignore_ascii_case(want_sha) {
+                        log("[汉化] 检测到该版本的预编译中文核心有更新版本，正在拉取新版…".to_string());
+                        need_fetch = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if need_fetch {
         close_launcher();
-        let mut prebuilt = lookup_prebuilt_zh(manifest.as_ref().and_then(|m| m.get("f10_zh_cores")), orig_stamp.as_deref(), orig_commit.as_deref());
         if prebuilt.is_none() {
             log("[汉化] 本地缓存清单未包含该版本预编译核心信息，正在拉取最新清单…".to_string());
             if let Some(fresh) = fetch_fresh_zh_manifest(&proxy) {
