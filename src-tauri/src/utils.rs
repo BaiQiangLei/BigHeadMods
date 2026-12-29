@@ -373,22 +373,17 @@ fn lookup_prebuilt_zh(map_val: Option<&Value>, stamp: Option<&str>, commit: Opti
 }
 
 fn fetch_fresh_zh_manifest(proxy: &str) -> Option<Value> {
-    use std::time::Duration;
     let client = crate::net::blocking_client(proxy).ok()?;
     let urls = [
-        "https://raw.githubusercontent.com/BaiQiangLei/bighead-mods/main/manifest.json",
         crate::config::DEFAULT_MANIFEST_URL,
+        crate::config::JSDELIVR_MANIFEST_URL,
+        "https://raw.githubusercontent.com/BaiQiangLei/bighead-mods/main/manifest.json",
     ];
     for u in urls {
-        let res = client.get(u).timeout(Duration::from_secs(20)).send();
-        if let Ok(resp) = res {
-            if resp.status().is_success() {
-                if let Ok(text) = resp.text() {
-                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                        if v.get("f10_zh_cores").is_some() {
-                            return Some(v);
-                        }
-                    }
+        if let Ok(text) = crate::net::fetch_text_blocking(&client, u) {
+            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                if v.get("f10_zh_cores").is_some() {
+                    return Some(v);
                 }
             }
         }

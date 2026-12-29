@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_MANIFEST_URL: &str =
+    "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/manifest.json";
+pub const JSDELIVR_MANIFEST_URL: &str =
     "https://cdn.jsdelivr.net/gh/BaiQiangLei/bighead-mods@main/manifest.json";
 pub const STATE_FILE: &str = ".mod-pack-state.json";
 pub const CACHE_TTL_SECS: u64 = 15 * 60;

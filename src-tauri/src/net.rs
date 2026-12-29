@@ -2,6 +2,7 @@ use regex::Regex;
 use reqwest::{blocking::Client as BlockingClient, Client};
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::config::v_str;
@@ -52,6 +53,37 @@ pub fn blocking_client(proxy: &str) -> Result<BlockingClient, String> {
     b.build().map_err(|e| format!("创建网络客户端失败: {e}"))
 }
 
+fn is_oss_url(url: &str) -> bool {
+    url.contains(".aliyuncs.com/")
+}
+
+fn direct_blocking_client() -> &'static BlockingClient {
+    static C: OnceLock<BlockingClient> = OnceLock::new();
+    C.get_or_init(|| {
+        BlockingClient::builder()
+            .user_agent("BigHeadMods/0.3")
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(12))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .expect("direct blocking client")
+    })
+}
+
+fn direct_async_client() -> &'static Client {
+    static C: OnceLock<Client> = OnceLock::new();
+    C.get_or_init(|| {
+        Client::builder()
+            .user_agent("BigHeadMods/0.3")
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(12))
+            .timeout(Duration::from_secs(25))
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .expect("direct async client")
+    })
+}
+
 fn raw_to_jsdelivr(src: &str) -> Option<String> {
     let rest = src.strip_prefix("https://raw.githubusercontent.com/")?;
     let (owner, rest) = rest.split_once('/')?;
@@ -62,25 +94,45 @@ fn raw_to_jsdelivr(src: &str) -> Option<String> {
 
 pub async fn fetch_text(client: &Client, src: &str) -> Result<String, String> {
     if src.starts_with("http://") || src.starts_with("https://") {
-        let first_err = match client.get(src).send().await {
+        let primary = if is_oss_url(src) { direct_async_client() } else { client };
+        let first_err = match primary.get(src).timeout(Duration::from_secs(20)).send().await {
             Ok(resp) if resp.status().is_success() => return resp.text().await.map_err(|e| format!("读取响应失败: {e}")),
             Ok(resp) => format!("HTTP {}", resp.status().as_u16()),
             Err(e) => format!("{e}"),
         };
-        // raw.githubusercontent.com 被墙或代理节点返回 503 时自动回退 jsDelivr 镜像
-        if let Some(fallback) = raw_to_jsdelivr(src) {
-            let r2 = client
-                .get(&fallback)
-                .timeout(std::time::Duration::from_secs(20))
-                .send()
-                .await
-                .map_err(|e| format!("原地址失败({first_err})，镜像也失败: {e}"))?;
-            if r2.status().is_success() {
-                return r2.text().await.map_err(|e| format!("读取镜像响应失败: {e}"));
+
+        let is_official_manifest = src == crate::config::DEFAULT_MANIFEST_URL
+            || src == crate::config::JSDELIVR_MANIFEST_URL
+            || src.contains("jsdelivr.net/gh/BaiQiangLei/bighead-mods");
+
+        let mut fallbacks: Vec<(String, bool)> = Vec::new();
+        if is_official_manifest {
+            let oss_u = crate::config::DEFAULT_MANIFEST_URL.to_string();
+            let cdn_u = crate::config::JSDELIVR_MANIFEST_URL.to_string();
+            if src != oss_u {
+                fallbacks.push((oss_u, true));
             }
-            return Err(format!("原地址失败({first_err})，镜像返回 HTTP {}", r2.status().as_u16()));
+            if src != cdn_u {
+                fallbacks.push((cdn_u, false));
+            }
         }
-        Err(format!("请求失败 {src}: {first_err}"))
+        if let Some(fb) = raw_to_jsdelivr(src) {
+            if fb != src {
+                fallbacks.push((fb, false));
+            }
+        }
+
+        for (fb_url, use_direct) in &fallbacks {
+            let c = if *use_direct { direct_async_client() } else { client };
+            if let Ok(r2) = c.get(fb_url).timeout(Duration::from_secs(20)).send().await {
+                if r2.status().is_success() {
+                    if let Ok(t) = r2.text().await {
+                        return Ok(t);
+                    }
+                }
+            }
+        }
+        Err(format!("请求失败 {src}: {first_err}（备用清单源也不可达）"))
     } else {
         std::fs::read_to_string(src).map_err(|e| format!("读取本地清单失败 {src}: {e}"))
     }
@@ -88,9 +140,10 @@ pub async fn fetch_text(client: &Client, src: &str) -> Result<String, String> {
 
 pub fn fetch_text_blocking(client: &BlockingClient, src: &str) -> Result<String, String> {
     if src.starts_with("http://") || src.starts_with("https://") {
-        let resp = client
+        let c = if is_oss_url(src) { direct_blocking_client() } else { client };
+        let resp = c
             .get(src)
-            .timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(25))
             .send()
             .map_err(|e| format!("请求失败 {src}: {e}"))?;
         let status = resp.status();
@@ -115,11 +168,12 @@ pub fn download_to_file(
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建缓存目录失败: {e}"))?;
     }
+    let eff_client: &BlockingClient = if is_oss_url(url) { direct_blocking_client() } else { client };
     let part = dst.with_extension("part");
     let mut last_err = String::new();
     for attempt in 0..3u32 {
         let result = (|| -> Result<(), String> {
-            let mut resp = client
+            let mut resp = eff_client
                 .get(url)
                 .timeout(Duration::from_secs(600))
                 .send()
@@ -318,6 +372,12 @@ pub fn latest_release_blocking(client: &BlockingClient, entry: &Value) -> Result
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn oss_url_detection_for_direct_bypass() {
+        assert!(is_oss_url("https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/manifest.json"));
+        assert!(!is_oss_url("https://cdn.jsdelivr.net/gh/BaiQiangLei/bighead-mods@main/manifest.json"));
+    }
 
     #[test]
     fn proxy_normalization_accepts_port_only() {

@@ -9,6 +9,7 @@ const win = getCurrentWindow();
 interface ModDef {
   id: string;
   name?: string;
+  desc?: string;
   version?: string;
   default_checked?: boolean;
   requires?: string[];
@@ -124,8 +125,8 @@ function updateInstallBtn() {
 }
 
 function renderHead() {
-  const cols = ["勾选", "Mod 名称", "本地版本", "上线版本", "来源", "状态"];
-  document.getElementById("list-head")!.innerHTML = cols.map((c) => `<div>${c}</div>`).join("");
+  const cols = ["勾选", "Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态"];
+  document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 2 ? "head-desc" : ""}">${c}</div>`).join("");
 }
 
 function renderRows() {
@@ -142,9 +143,11 @@ function renderRows() {
     .map((r) => {
       const cls = ["mod-row", r.checked ? "selected" : ""].filter(Boolean).join(" ");
       const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
+      const desc = (r.desc || "").trim() || "—";
       return `<div class="${cls}" data-id="${r.id}">
         <div><span class="checkbox ${r.checked ? "checked" : ""}" data-check="${r.id}"></span></div>
         <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
+        <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
         <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
         <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
         <div>${escapeHtml(r.src)}</div>
