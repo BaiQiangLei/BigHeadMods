@@ -573,6 +573,50 @@ function setupUiEvents() {
 
   document.getElementById("btn-install-main")!.addEventListener("click", () => startInstall());
 
+  const uninstallModal = document.getElementById("uninstall-modal")!;
+  document.getElementById("btn-uninstall")!.addEventListener("click", () => {
+    if (busy) {
+      setStatus("当前有任务正在执行，请稍候再卸载");
+      return;
+    }
+    const ids = checkedIds();
+    if (ids.length === 0) {
+      setStatus("请先勾选要卸载的 Mod，再点「卸载勾选…」");
+      return;
+    }
+    const names = ids.map((id) => modDefs.find((m) => m.id === id)?.name || id);
+    const preview = names.slice(0, 8).join("、") + (names.length > 8 ? ` 等 ${names.length} 项` : `（共 ${names.length} 项）`);
+    document.getElementById("uninstall-modal-text")!.textContent = `即将卸载 ${preview}。`;
+    uninstallModal.classList.remove("hidden");
+  });
+  document.getElementById("btn-uninstall-cancel")!.addEventListener("click", () => uninstallModal.classList.add("hidden"));
+  document.getElementById("btn-uninstall-confirm")!.addEventListener("click", async () => {
+    uninstallModal.classList.add("hidden");
+    if (busy) return;
+    const ids = checkedIds();
+    if (ids.length === 0) {
+      setStatus("没有勾选要卸载的 Mod");
+      return;
+    }
+    const { target, proxy } = inputVals();
+    if (!target) {
+      setStatus("请先选择上方「安装目录」");
+      return;
+    }
+    await saveSettings();
+    setLogExpanded(true);
+    appendLog(`========== 开始卸载 ${ids.length} 项（${ids.join(", ")}） ==========`);
+    setStatus("正在卸载，请查看日志…");
+    setBusy(true);
+    try {
+      await invoke("uninstall_mods", { ids, target, proxy });
+    } catch (e) {
+      appendLog(`卸载启动失败: ${e}`);
+      setStatus(`卸载失败: ${e}`);
+      setBusy(false);
+    }
+  });
+
   document.getElementById("btn-app-update")!.addEventListener("click", async () => {
     const cur = appUpdate;
     if (!cur?.available) {

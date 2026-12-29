@@ -61,6 +61,7 @@
             <button class="btn btn-pill" id="btn-uncheck-all">全不选</button>
             <button class="btn btn-pill" id="btn-local-pkg">指定本地包…</button>
             <button class="btn btn-pill" id="btn-clear-override">清除覆盖</button>
+            <button class="btn btn-pill btn-danger-pill" id="btn-uninstall" title="卸载当前勾选的 Mod（需先退出游戏）">卸载勾选…</button>
           </div>
           <label class="switch-label">
             <span class="switch" id="switch-force"><span class="knob"></span></span>
@@ -180,6 +181,7 @@
           <h3>5. 勾选规则与工具自更新</h3>
           <p><strong>只有「勾选（√）」决定安装范围</strong>：默认全部不勾选；单击行任意位置或勾选框都能切换勾选，勾中的行会带淡粉色底色，勾选状态会自动记忆到下次打开。底部只有一个「安装/更新勾选」按钮，括号里就是当前勾选的数量。<br/>
              「指定本地包…」作用于唯一勾选的 Mod；「清除覆盖」清除所有勾选 Mod 的本地包。「强制重装」开启后忽略“已是最新”强制覆盖安装（仍保留自定义 ini 配置）。<br/>
+             <strong>卸载勾选…</strong>：先<strong>退出游戏</strong>，再勾选要卸载的 Mod 并点击该按钮，弹窗二次确认后删除对应安装文件并清除状态记录；配置文件（如 <code>mods.ini</code>）、其他 Mod 共用的文件和下载缓存保留，VISE 使用官方卸载器卸载。手动复制、无安装记录的文件不会被盲目删除。</p>
              <strong>工具自更新</strong>：左下角版本号旁的「检查更新」按钮用于升级 BigHeadMods 自身。检测到新版本时按钮变粉显示「升级到 vX.X.X」，点击后自动下载、校验、替换并重启工具。</p>
         </section>
       </main>
@@ -194,6 +196,18 @@
           <button class="btn btn-pink btn-lg" id="btn-install-main">▶ 安装/更新勾选 (0)</button>
         </div>
       </footer>
+
+      <div class="modal-mask hidden" id="uninstall-modal">
+        <div class="modal-card">
+          <h3>确认卸载勾选的 Mod？</h3>
+          <p id="uninstall-modal-text">…</p>
+          <p class="desc">只删除安装记录中属于它们的文件；配置文件（如 <code>mods.ini</code>）、其他 Mod 也在用的共享文件以及本地压缩包缓存会保留。VISE 会调用官方卸载器清理并恢复备份。<strong>请确保已退出游戏！</strong></p>
+          <div class="modal-actions">
+            <button class="btn btn-pink" id="btn-uninstall-confirm">确认卸载</button>
+            <button class="btn btn-dark" id="btn-uninstall-cancel">取消</button>
+          </div>
+        </div>
+      </div>
 
       <div class="modal-mask hidden" id="local-modal">
         <div class="modal-card">

@@ -688,6 +688,278 @@ fn save_state_to(target: &Path, state: &Value) {
     }
 }
 
+fn is_safe_rel_path(rel: &str) -> bool {
+    if rel.trim().is_empty() {
+        return false;
+    }
+    let p = Path::new(rel);
+    !p.is_absolute() && p.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+fn remove_mod_files(
+    target: &Path,
+    entry: &Value,
+    state_entry: &Value,
+    other_files: &HashSet<String>,
+    log: &dyn Fn(String),
+) -> (usize, usize) {
+    let preserve: HashSet<String> = entry
+        .get("preserve")
+        .and_then(|p| p.as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| norm_rel(s))).collect())
+        .unwrap_or_default();
+    let files: Vec<String> = state_entry
+        .get("files")
+        .and_then(|f| f.as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| norm_rel(s))).collect())
+        .unwrap_or_default();
+
+    let mut removed = 0usize;
+    let mut kept = 0usize;
+    let mut dirs_to_check: HashSet<PathBuf> = HashSet::new();
+
+    for rel in files {
+        if !is_safe_rel_path(&rel) {
+            log(format!("[跳过不安全路径] {rel}"));
+            kept += 1;
+            continue;
+        }
+        if preserve.contains(&rel) || other_files.contains(&rel) {
+            kept += 1;
+            continue;
+        }
+        let full = target.join(&rel);
+        let disabled_sibling = full
+            .file_name()
+            .map(|n| full.with_file_name(format!("{}.disabled", n.to_string_lossy())));
+        let target_file = if full.is_file() {
+            Some(full)
+        } else if let Some(d) = disabled_sibling.filter(|p| p.is_file()) {
+            Some(d)
+        } else {
+            None
+        };
+        if let Some(f) = target_file {
+            match fs::remove_file(&f) {
+                Ok(()) => {
+                    removed += 1;
+                    let mut cur = f.parent();
+                    while let Some(d) = cur {
+                        if d == target || !d.starts_with(target) {
+                            break;
+                        }
+                        dirs_to_check.insert(d.to_path_buf());
+                        cur = d.parent();
+                    }
+                }
+                Err(e) => {
+                    log(format!("[保留未删] {rel} 删除失败（可能被占用）: {e}"));
+                    kept += 1;
+                }
+            }
+        }
+    }
+
+    let mut dirs: Vec<PathBuf> = dirs_to_check.into_iter().collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for d in dirs {
+        let _ = fs::remove_dir(&d);
+    }
+    (removed, kept)
+}
+
+fn uninstall_installer_entry(
+    entry: &Value,
+    target: &Path,
+    base_dir: &Path,
+    proxy: &str,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    let mid = v_str(entry, "id").to_string();
+    let dl_client = blocking_client(proxy)?;
+    let resolved = effective_entry_blocking(entry, &dl_client)
+        .map_err(|e| format!("查询卸载所需安装包失败: {e}"))?;
+    let installer_name = v_str(&resolved, "installer");
+    if installer_name.is_empty() {
+        return Err(format!("{mid}: type=installer 但未配置安装器文件名，无法确定卸载方式"));
+    }
+
+    let cache_dir = target.join(".mod-pack-cache");
+    let zip_path = resolve_source(&resolved, base_dir, None, &cache_dir, &dl_client, log)?;
+    let temp_base = std::env::temp_dir().join(format!("bhm-uninstall-{}-{mid}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp_base);
+    fs::create_dir_all(&temp_base).map_err(|e| format!("创建临时卸载目录失败: {e}"))?;
+    let ex_dir = temp_base.join("ex");
+    let ex_res = extract_zip(&zip_path, &ex_dir, "auto", &[], None, "", "");
+    if let Err(e) = ex_res {
+        let _ = fs::remove_dir_all(&temp_base);
+        return Err(format!("解压卸载脚本失败: {e}"));
+    }
+
+    let mut found: Option<PathBuf> = None;
+    for e in WalkDir::new(&ex_dir).into_iter().filter_map(|e| e.ok()) {
+        if e.file_type().is_file() && e.file_name().to_string_lossy().eq_ignore_ascii_case(installer_name) {
+            found = Some(e.path().to_path_buf());
+            break;
+        }
+    }
+    let script = match found {
+        Some(s) => s,
+        None => {
+            let _ = fs::remove_dir_all(&temp_base);
+            return Err(format!("卸载包内找不到安装器脚本: {installer_name}"));
+        }
+    };
+    let work_dir = script.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| ex_dir.clone());
+    log(format!("[卸载] 调用 {installer_name} 官方非交互卸载器清理 {mid}（自动恢复代理 DLL 备份、保留用户改过的文件）…"));
+
+    let mut cmd = std::process::Command::new("cmd");
+    cmd.arg("/c")
+        .arg(&script)
+        .arg("/uninstall")
+        .arg(target)
+        .current_dir(&work_dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| format!("启动官方卸载器失败: {e}"))?;
+    let code = out.status.code().unwrap_or(-1);
+    let ansi = Regex::new("\u{1b}\\[[0-9;]*[a-zA-Z]").ok();
+    let clean = |s: String| -> String {
+        match &ansi {
+            Some(r) => r.replace_all(&s, "").to_string(),
+            None => s,
+        }
+    };
+    let mut text = clean(String::from_utf8_lossy(&out.stdout).to_string());
+    if !out.stderr.is_empty() {
+        text.push('\n');
+        text.push_str(&clean(String::from_utf8_lossy(&out.stderr).to_string()));
+    }
+    let lines: Vec<&str> = text.lines().map(|l| l.trim_end()).filter(|l| !l.trim().is_empty()).collect();
+    let interesting: Vec<&&str> = lines
+        .iter()
+        .filter(|l| {
+            let s = l.trim_start();
+            !s.starts_with("- ") && !s.starts_with("* ")
+        })
+        .collect();
+    for l in interesting.iter().take(40) {
+        log(format!("[官方卸载] {}", l.trim()));
+    }
+    if interesting.len() > 40 {
+        for l in interesting.iter().skip(interesting.len().saturating_sub(10)) {
+            log(format!("[官方卸载] {}", l.trim()));
+        }
+    }
+
+    let _ = fs::remove_dir_all(&temp_base);
+    if code == 0 || code == 4 {
+        if code == 4 {
+            log(format!("[提示] {mid} 官方卸载器未检测到已安装的 VISE 文件（视为已卸载）。"));
+        }
+        Ok(())
+    } else {
+        Err(format!("官方卸载器返回错误码 {code}（返回码 3 通常表示游戏或启动器仍在占用目录文件）"))
+    }
+}
+
+pub fn run_uninstall_sync(
+    manifest: &Value,
+    target: &Path,
+    base_dir: &Path,
+    ids: &[String],
+    proxy: &str,
+    log: &dyn Fn(String),
+) -> (usize, usize, String) {
+    let mods = order_mods(manifest.get("mods").unwrap_or(&Value::Null));
+    let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let mut state = crate::config::load_state(target);
+
+    let mut other_files: HashSet<String> = HashSet::new();
+    if let Some(obj) = state.as_object() {
+        for (k, v) in obj {
+            if id_set.contains(k.as_str()) {
+                continue;
+            }
+            if let Some(arr) = v.get("files").and_then(|f| f.as_array()) {
+                for f in arr.iter().filter_map(|x| x.as_str()) {
+                    other_files.insert(norm_rel(f));
+                }
+            }
+        }
+    }
+
+    let ordered_mids: Vec<String> = mods
+        .iter()
+        .rev()
+        .map(|m| v_str(m, "id").to_string())
+        .filter(|m| !m.is_empty() && id_set.contains(m.as_str()))
+        .collect();
+
+    let mut ok = 0usize;
+    let mut failed = 0usize;
+    let mut failed_names: Vec<String> = Vec::new();
+
+    for mid in ordered_mids {
+        let Some(entry) = mods.iter().find(|m| v_str(m, "id") == mid) else { continue };
+        let typ = v_str(&entry, "type");
+        let name = v_str(&entry, "name");
+        log(format!("========== 卸载 {name}（{mid}） =========="));
+
+        if typ == "installer" {
+            match uninstall_installer_entry(&entry, target, base_dir, proxy, log) {
+                Ok(()) => {
+                    if let Some(obj) = state.as_object_mut() {
+                        obj.remove(&mid);
+                    }
+                    save_state_to(target, &state);
+                    ok += 1;
+                    log(format!("[完成] 已卸载 {mid}"));
+                }
+                Err(e) => {
+                    failed += 1;
+                    failed_names.push(mid.clone());
+                    log(format!("[卸载失败] {mid}: {e}"));
+                }
+            }
+            continue;
+        }
+
+        let state_entry = state.get(&mid).cloned().unwrap_or(Value::Null);
+        let file_count = state_entry
+            .get("files")
+            .and_then(|f| f.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0);
+        if file_count == 0 {
+            failed += 1;
+            failed_names.push(mid.clone());
+            log(format!(
+                "[跳过] {mid} 没有 BigHeadMods 记录的文件安装清单（可能是手动复制的），为避免误删未删除任何文件；如需卸载请手动清理。"
+            ));
+            continue;
+        }
+
+        let (removed, kept) = remove_mod_files(target, &entry, &state_entry, &other_files, log);
+        if let Some(obj) = state.as_object_mut() {
+            obj.remove(&mid);
+        }
+        save_state_to(target, &state);
+        ok += 1;
+        log(format!("[完成] 已卸载 {mid}：删除 {removed} 个文件，保留配置/共享/未删项 {kept} 个（配置类文件默认保留）"));
+    }
+
+    let summary = if failed_names.is_empty() {
+        format!("卸载完成：成功 {ok} 项，失败 0 项")
+    } else {
+        format!("卸载完成：成功 {ok} 项，失败/跳过 {} 项 ({})", failed_names.len(), failed_names.join(", "))
+    };
+    (ok, failed, summary)
+}
+
 pub fn run_install_sync(
     manifest: &Value,
     target: &Path,
@@ -728,6 +1000,44 @@ pub fn run_install_sync(
 #[cfg(test)]
 mod integration_tests {
     use super::*;
+
+    #[test]
+    fn remove_mod_files_respects_preserve_shared_and_empty_dirs() {
+        assert!(is_safe_rel_path("mods/sub/a.dll"));
+        assert!(!is_safe_rel_path("../escape.dll"));
+        assert!(!is_safe_rel_path("mods/../../escape.dll"));
+        assert!(!is_safe_rel_path("/abs/file.dll"));
+
+        let dir = std::env::temp_dir().join(format!("bhm-uninst-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("mods/sub")).unwrap();
+        fs::write(dir.join("mods/shared.dll"), b"shared").unwrap();
+        fs::write(dir.join("mods/own.dll"), b"own").unwrap();
+        fs::write(dir.join("mods/toggle.dll.disabled"), b"off").unwrap();
+        fs::write(dir.join("mods/sub/nested.dll"), b"nested").unwrap();
+        fs::write(dir.join("mods.ini"), b"user config").unwrap();
+
+        let entry: Value = serde_json::from_str(r#"{"id":"m1","preserve":["mods.ini"]}"#).unwrap();
+        let st: Value = serde_json::from_str(
+            r#"{"files":["mods/shared.dll","mods/own.dll","mods/toggle.dll","mods/sub/nested.dll","mods.ini","../bad.dll"]}"#,
+        )
+        .unwrap();
+        let mut other = HashSet::new();
+        other.insert("mods/shared.dll".to_string());
+        let logs = std::cell::RefCell::new(Vec::<String>::new());
+        let log_cb = |m: String| logs.borrow_mut().push(m);
+        let (removed, kept) = remove_mod_files(&dir, &entry, &st, &other, &log_cb);
+
+        assert_eq!(removed, 3, "expected own + toggle.disabled + nested removed");
+        assert!(!dir.join("mods/own.dll").exists());
+        assert!(!dir.join("mods/toggle.dll.disabled").exists());
+        assert!(!dir.join("mods/sub").exists(), "empty nested dir should be removed");
+        assert!(dir.join("mods/shared.dll").exists(), "shared file kept for other mod");
+        assert!(dir.join("mods.ini").exists(), "preserve config kept");
+        assert!(dir.join("mods").exists(), "non-empty parent kept");
+        assert!(kept >= 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ini_defaults_preserve_existing_values() {

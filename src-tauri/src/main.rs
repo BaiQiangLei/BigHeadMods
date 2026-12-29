@@ -334,6 +334,72 @@ async fn start_install(
     Ok(())
 }
 
+fn is_game_running() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq vodka-continued.exe", "/NH"])
+            .creation_flags(0x0800_0000)
+            .output();
+        if let Ok(o) = out {
+            return String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("vodka-continued.exe");
+        }
+    }
+    false
+}
+
+#[tauri::command]
+async fn uninstall_mods(
+    app: AppHandle,
+    state: State<'_, Arc<Shared>>,
+    ids: Vec<String>,
+    target: String,
+    proxy: String,
+) -> Result<(), String> {
+    if state.busy.load(Ordering::SeqCst) {
+        return Err("已有安装或卸载任务正在执行，请稍候".to_string());
+    }
+    if ids.is_empty() {
+        return Err("请先勾选要卸载的 Mod".to_string());
+    }
+    let target_path = PathBuf::from(target.trim().trim_matches('"'));
+    if target_path.as_os_str().is_empty() || !target_path.is_dir() {
+        return Err(format!("安装目录不存在，请先选择有效目录: {}", target_path.display()));
+    }
+    if is_game_running() {
+        return Err("游戏正在运行中（vodka-continued.exe），请先退出游戏再卸载 Mod".to_string());
+    }
+
+    let manifest = state.manifest.lock().unwrap().clone().unwrap_or_else(|| json!({"mods": []}));
+    let base_dir = state.base_dir.lock().unwrap().clone();
+    state.busy.store(true, Ordering::SeqCst);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let app_log = app2.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            let log_fn = |msg: String| {
+                let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
+            };
+            engine::run_uninstall_sync(&manifest, &target_path, &base_dir, &ids, &proxy, &log_fn)
+        })
+        .await;
+
+        app2.state::<Arc<Shared>>().busy.store(false, Ordering::SeqCst);
+        match res {
+            Ok((_ok, _failed_count, summary)) => {
+                let _ = app2.emit("bhm-done", json!({"message": summary, "error": null}));
+            }
+            Err(e) => {
+                let msg = format!("卸载任务异常: {e}");
+                let _ = app2.emit("bhm-event", json!({"kind": "log", "message": msg}));
+                let _ = app2.emit("bhm-done", json!({"message": msg, "error": msg}));
+            }
+        }
+    });
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -358,6 +424,7 @@ fn main() {
             set_override,
             clear_overrides,
             start_install,
+            uninstall_mods,
             utils::utility_status,
             utils::f10_zh_enable,
             utils::f10_zh_disable,
