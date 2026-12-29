@@ -698,6 +698,34 @@ pub fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    if !is_safe_web_url(&url) {
+        return Err(format!("仅允许打开 http/https 链接: {url}"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url.as_str()])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| format!("打开浏览器失败: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        Ok(())
+    }
+}
+
+fn is_safe_web_url(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.contains(char::is_whitespace)
+        && !url.contains('"')
+}
+
 #[allow(dead_code)]
 fn _unused_norm(p: &str) -> String {
     norm_rel(p)
@@ -706,6 +734,15 @@ fn _unused_norm(p: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_url_scheme_check() {
+        assert!(is_safe_web_url("https://github.com/BaiQiangLei/BigHeadMods"));
+        assert!(is_safe_web_url("http://example.com"));
+        assert!(!is_safe_web_url("file:///C:/Windows/notepad.exe"));
+        assert!(!is_safe_web_url("javascript:alert(1)"));
+        assert!(!is_safe_web_url("https://example.com/a b"));
+    }
 
     #[test]
     fn build_commit_parses_upstream_build_id() {

@@ -433,6 +433,7 @@ fn main() {
             utils::intimacy_ws_speed,
             utils::extendedshops_fix,
             utils::open_folder,
+            utils::open_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BigHeadMods");

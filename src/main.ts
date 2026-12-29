@@ -642,6 +642,14 @@ function setupUiEvents() {
     }
   });
 
+  document.getElementById("btn-view-project")!.addEventListener("click", async () => {
+    try {
+      await invoke("open_url", { url: "https://github.com/BaiQiangLei/BigHeadMods" });
+    } catch (e) {
+      setStatus(`打开项目页面失败: ${e}`);
+    }
+  });
+
   document.getElementById("btn-log-clear")!.addEventListener("click", () => {
     document.getElementById("log-body")!.innerHTML = "";
   });
