@@ -521,27 +521,14 @@ fn install_one(
                 .unwrap_or_default();
             args.push(target.to_string_lossy().to_string());
 
-            #[cfg(windows)]
-            use std::os::windows::process::CommandExt;
-            let lower = inst_path.to_string_lossy().to_lowercase();
-            let mut cmd = if lower.ends_with(".cmd") || lower.ends_with(".bat") {
-                let mut c = std::process::Command::new("cmd");
-                c.arg("/c").arg(&inst_path);
-                c
-            } else {
-                std::process::Command::new(&inst_path)
-            };
-            cmd.args(&args)
-                .current_dir(inst_path.parent().unwrap_or(&ex_dir))
-                .creation_flags(0x08000000);
-            let out = cmd.output().map_err(|e| format!("启动安装器失败: {e}"))?;
-            if !out.status.success() {
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                let stdout = String::from_utf8_lossy(&out.stdout);
+            log(format!("[安装器] 正在运行官方安装脚本 {installer_name}（已启用执行策略绕过与 UTF-8 输出）…"));
+            let (code, text) = run_installer_script(&inst_path, &args)?;
+            log_script_lines(&text, "[安装器]", 12, log);
+            if code != 0 {
+                let tail = tail_lines(&text, 8).join(" | ");
                 return Err(format!(
-                    "安装器返回码 {:?}: {}",
-                    out.status.code(),
-                    format!("{}{}", stdout, stderr).chars().take(400).collect::<String>()
+                    "安装器返回错误码 {code}。详情：{}",
+                    if tail.is_empty() { "无输出（可能被系统拦截或参数错误）".to_string() } else { tail }
                 ));
             }
             return Ok(Vec::new());
@@ -768,6 +755,103 @@ fn remove_mod_files(
     (removed, kept)
 }
 
+fn ps_literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn strip_ansi(s: &str) -> String {
+    match Regex::new("\u{1b}\\[[0-9;?]*[a-zA-Z]") {
+        Ok(r) => r.replace_all(s, "").to_string(),
+        Err(_) => s.to_string(),
+    }
+}
+
+fn tail_lines(text: &str, n: usize) -> Vec<&str> {
+    let lines: Vec<&str> = text.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let start = lines.len().saturating_sub(n);
+    lines[start..].to_vec()
+}
+
+fn log_script_lines(text: &str, tag: &str, max_lines: usize, log: &dyn Fn(String)) {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| {
+            let s = l.trim_start();
+            !s.is_empty() && !s.starts_with("- ") && !s.starts_with("* ") && !s.starts_with('#')
+        })
+        .collect();
+    if lines.len() <= max_lines {
+        for l in &lines {
+            log(format!("{tag} {l}"));
+        }
+    } else {
+        let head = max_lines / 3;
+        for l in lines.iter().take(head) {
+            log(format!("{tag} {l}"));
+        }
+        log(format!("{tag} …（中间省略 {} 行）…", lines.len() - max_lines));
+        for l in lines.iter().skip(lines.len() - (max_lines - head)) {
+            log(format!("{tag} {l}"));
+        }
+    }
+}
+
+fn run_installer_script(script: &Path, args: &[String]) -> Result<(i32, String), String> {
+    let ext = script.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext != "cmd" && ext != "bat" {
+        let out = std::process::Command::new(script)
+            .args(args)
+            .current_dir(script.parent().unwrap_or_else(|| Path::new(".")))
+            .output()
+            .map_err(|e| format!("启动安装器失败: {e}"))?;
+        let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        return Ok((out.status.code().unwrap_or(-1), strip_ansi(&text)));
+    }
+
+    let sibling_ps1 = script.with_extension("ps1");
+    let target = if sibling_ps1.is_file() {
+        sibling_ps1
+    } else {
+        script.to_path_buf()
+    };
+    let work_dir = script.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+
+    let mut call = format!("& {}", ps_literal(&target.to_string_lossy()));
+    for a in args {
+        call.push(' ');
+        call.push_str(&ps_literal(a));
+    }
+    let wrapper = format!(
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; $env:VISE_NONINTERACTIVE='1'; {call}; if ($null -ne $LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 0 }}"
+    );
+
+    let sys_ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    let ps_bin = if Path::new(sys_ps).is_file() { sys_ps } else { "powershell" };
+
+    let mut cmd = std::process::Command::new(ps_bin);
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"])
+        .arg(&wrapper)
+        .current_dir(&work_dir)
+        .env_remove("PSModulePath")
+        .env("VISE_BUNDLE_DIR", &work_dir)
+        .env("VISE_NONINTERACTIVE", "1");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.output().map_err(|e| format!("启动 PowerShell 安装器失败: {e}"))?;
+    let code = out.status.code().unwrap_or(-1);
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    if !out.stderr.is_empty() {
+        text.push('\n');
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+    }
+    Ok((code, strip_ansi(&text)))
+}
+
 fn uninstall_installer_entry(
     entry: &Value,
     target: &Path,
@@ -810,50 +894,12 @@ fn uninstall_installer_entry(
             return Err(format!("卸载包内找不到安装器脚本: {installer_name}"));
         }
     };
-    let work_dir = script.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| ex_dir.clone());
+    let _ = ex_dir;
     log(format!("[卸载] 调用 {installer_name} 官方非交互卸载器清理 {mid}（自动恢复代理 DLL 备份、保留用户改过的文件）…"));
 
-    let mut cmd = std::process::Command::new("cmd");
-    cmd.arg("/c")
-        .arg(&script)
-        .arg("/uninstall")
-        .arg(target)
-        .current_dir(&work_dir);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let out = cmd.output().map_err(|e| format!("启动官方卸载器失败: {e}"))?;
-    let code = out.status.code().unwrap_or(-1);
-    let ansi = Regex::new("\u{1b}\\[[0-9;]*[a-zA-Z]").ok();
-    let clean = |s: String| -> String {
-        match &ansi {
-            Some(r) => r.replace_all(&s, "").to_string(),
-            None => s,
-        }
-    };
-    let mut text = clean(String::from_utf8_lossy(&out.stdout).to_string());
-    if !out.stderr.is_empty() {
-        text.push('\n');
-        text.push_str(&clean(String::from_utf8_lossy(&out.stderr).to_string()));
-    }
-    let lines: Vec<&str> = text.lines().map(|l| l.trim_end()).filter(|l| !l.trim().is_empty()).collect();
-    let interesting: Vec<&&str> = lines
-        .iter()
-        .filter(|l| {
-            let s = l.trim_start();
-            !s.starts_with("- ") && !s.starts_with("* ")
-        })
-        .collect();
-    for l in interesting.iter().take(40) {
-        log(format!("[官方卸载] {}", l.trim()));
-    }
-    if interesting.len() > 40 {
-        for l in interesting.iter().skip(interesting.len().saturating_sub(10)) {
-            log(format!("[官方卸载] {}", l.trim()));
-        }
-    }
+    let args = vec!["/uninstall".to_string(), target.to_string_lossy().to_string()];
+    let (code, text) = run_installer_script(&script, &args)?;
+    log_script_lines(&text, "[官方卸载]", 40, log);
 
     let _ = fs::remove_dir_all(&temp_base);
     if code == 0 || code == 4 {
@@ -862,7 +908,10 @@ fn uninstall_installer_entry(
         }
         Ok(())
     } else {
-        Err(format!("官方卸载器返回错误码 {code}（返回码 3 通常表示游戏或启动器仍在占用目录文件）"))
+        Err(format!(
+            "官方卸载器返回错误码 {code}（返回码 3 通常表示游戏或启动器仍在占用目录文件）。详情：{}",
+            tail_lines(&text, 6).join(" | ")
+        ))
     }
 }
 
@@ -1000,6 +1049,39 @@ pub fn run_install_sync(
 #[cfg(test)]
 mod integration_tests {
     use super::*;
+
+    #[test]
+    fn ps_literal_escapes_quotes() {
+        assert_eq!(ps_literal("O'Brien"), "'O''Brien'");
+        assert_eq!(ps_literal("C:\\game\\path"), "'C:\\game\\path'");
+    }
+
+    #[test]
+    fn vise_121_ps1_runs_via_bypass_wrapper() {
+        let zip = Path::new(r"C:\work\VISE-1.2.1.zip");
+        if !zip.is_file() {
+            return;
+        }
+        assert_eq!(ps_literal("a'b"), "'a''b'");
+        let dir = std::env::temp_dir().join(format!("bhm-vise121-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        extract_zip(zip, &dir.join("ex"), "auto", &[], None, "", "").unwrap();
+        let script = dir.join("ex").join("Install-VISE.cmd");
+        assert!(script.is_file() && script.with_extension("ps1").is_file());
+
+        let (code_help, out_help) = run_installer_script(&script, &["/help".to_string()]).unwrap();
+        assert_eq!(code_help, 0, "help failed: {out_help}");
+        assert!(out_help.contains("CLI Usage"), "unexpected help text: {}", tail_lines(&out_help, 10).join(" | "));
+
+        let empty_target = dir.join("empty-target");
+        fs::create_dir_all(&empty_target).unwrap();
+        let args = vec!["/uninstall".to_string(), empty_target.to_string_lossy().to_string()];
+        let (code_un, _out_un) = run_installer_script(&script, &args).unwrap();
+        assert_eq!(code_un, 4, "expected code 4 for empty uninstall target");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn remove_mod_files_respects_preserve_shared_and_empty_dirs() {
