@@ -38,8 +38,8 @@
             <button class="btn btn-dark" id="btn-browse">浏览…</button>
           </div>
           <div class="row">
-            <label class="lbl">代理(可选)</label>
-            <input id="input-proxy" class="input proxy" placeholder="socks5://127.0.0.1:3067 或 http://127.0.0.1:7890" />
+            <label class="lbl" title="代理可只填端口号（如 3067 或 7890，自动按本机 SOCKS5 处理），也可填完整地址">代理(可选)</label>
+            <input id="input-proxy" class="input proxy" title="直接填端口号即可（例如 3067、7890），也可填 socks5:// 或 http:// 完整地址" placeholder="只填端口即可，如 3067 或 7890（也可填完整代理地址）" />
             <label class="lbl sub-lbl">清单地址</label>
             <input id="input-manifest" class="input" placeholder="留空用默认官方清单，可填 OSS 直链或本地 json" />
             <button class="btn btn-pink" id="btn-refresh-ver">刷新版本</button>

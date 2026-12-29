@@ -11,7 +11,14 @@ pub fn normalize_proxy(proxy: &str) -> String {
     if p.is_empty() {
         return String::new();
     }
-    if let Some(rest) = p.strip_prefix("socks5://") {
+    if p.bytes().all(|b| b.is_ascii_digit()) {
+        if let Ok(port) = p.parse::<u16>() {
+            if port > 0 {
+                return format!("socks5h://127.0.0.1:{port}");
+            }
+        }
+    }
+    if let Some(rest) = p.strip_prefix("socks5://").or_else(|| p.strip_prefix("SOCKS5://")) {
         format!("socks5h://{rest}")
     } else if p.contains("://") {
         p.to_string()
@@ -311,6 +318,16 @@ pub fn latest_release_blocking(client: &BlockingClient, entry: &Value) -> Result
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn proxy_normalization_accepts_port_only() {
+        assert_eq!(normalize_proxy("3067"), "socks5h://127.0.0.1:3067");
+        assert_eq!(normalize_proxy(" 7890 "), "socks5h://127.0.0.1:7890");
+        assert_eq!(normalize_proxy("socks5://127.0.0.1:3067"), "socks5h://127.0.0.1:3067");
+        assert_eq!(normalize_proxy("127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalize_proxy("http://127.0.0.1:7890"), "http://127.0.0.1:7890");
+        assert_eq!(normalize_proxy(""), "");
+    }
     use std::sync::{Arc, Mutex};
 
     #[test]

@@ -91,18 +91,36 @@ npx tauri build --no-bundle
 
 编译产物在 `src-tauri/target/release/BigHeadMods.exe`（注意：不要只跑 `cargo build`，否则不会先构建前端 `dist`，可能嵌入旧页面）。
 
+## 发布命名规范（统一带版本号）
+
+- **工具自更新包**：Release 标签 `vX.Y.Z`（如 `v0.3.7`），上传文件名 **`BigHeadMods-vX.Y.Z.exe`**（如 `BigHeadMods-v0.3.7.exe`），不再原地覆盖同名旧资产。
+- **F10 预编译中文核心包**：Release 标签 **`f10-zh-vA.B.C`**（`A.B.C` 为汉化包版本号，如 `f10-zh-v1.0.1`），Release 设为**非 Latest**（不影响工具版本的 Latest 排序）；附件文件名同时带游戏核心版本与汉化包版本，格式 **`vodka-continued-zh-<游戏版本>-v<A.B.C>.exe`**（如 `vodka-continued-zh-1.1.3-v1.0.1.exe`）。每次更新编译核心都递增 `A.B.C` 发新 Release，不覆盖旧 Release。
+
 ## 自更新发布流程
 
-1. 修改 `src-tauri/Cargo.toml` 与 `package.json` 的 `version`（如 `0.3.3`）。
+1. 修改 `src-tauri/Cargo.toml` 与 `package.json` 的 `version`（如 `0.3.7`）。
 2. 执行 `npx tauri build --no-bundle`。
-3. 在本仓库 **`BaiQiangLei/BigHeadMods`** 新建正式 Release，tag 命名 `vX.Y.Z`（例如 `v0.3.3`），上传产物 `BigHeadMods.exe`。
-4. 到清单托管仓库 `BaiQiangLei/bighead-mods`（有连字符）更新 `manifest.json` 中的 `app_update` 字段：
+3. 在本仓库 **`BaiQiangLei/BigHeadMods`** 新建正式 Release，tag 命名 `vX.Y.Z`（例如 `v0.3.7`），上传产物并命名为 **`BigHeadMods-vX.Y.Z.exe`**（把 `src-tauri/target/release/BigHeadMods.exe` 改名后上传）。
+4. 到清单托管仓库 `BaiQiangLei/bighead-mods`（有连字符）更新 `manifest.json` 中的 `app_update` 字段（同时保留 `f10_zh_cores` 不变）：
    - `version`：新版本号（不带 `v`）
-   - `url`：本仓库刚上传资产的直链 `https://github.com/BaiQiangLei/BigHeadMods/releases/download/vX.Y.Z/BigHeadMods.exe`
-   - `sha256`：该 `BigHeadMods.exe` 文件的 SHA-256（小写十六进制）
+   - `url`：本仓库刚上传的版本化资产直链 `https://github.com/BaiQiangLei/BigHeadMods/releases/download/vX.Y.Z/BigHeadMods-vX.Y.Z.exe`
+   - `sha256`：该 `BigHeadMods-vX.Y.Z.exe` 文件的 SHA-256（小写十六进制）
    - `notes`：更新说明
 5. 提交并推送清单仓库 `main`。jsDelivr 的 `purge` 接口有限流，连续刷新可能被拒绝（`throttled: true`）导致 `@main` 继续返回旧缓存；本机或推荐给用户的 `manifest_src` 使用 commit 固定地址可立即生效且永久不变：
    `https://cdn.jsdelivr.net/gh/BaiQiangLei/bighead-mods@<commitSha>/manifest.json`
+
+## F10 预编译核心包发布流程
+
+1. 编译出带精确原版 `VODKA-BUILD-ID` 的中文核心 `vodka.exe`（编译产物自带 `VODKA-BUILD-ID:<stamp>;`）。
+2. 确定汉化包版本 `A.B.C`（本次 `f10-zh-vA.B.C` 下所有预编译包共用该包版本，新发布递增版本号）。
+3. 在 `BaiQiangLei/BigHeadMods` 新建标签 `f10-zh-vA.B.C` 的 Release（非 Latest），上传各版本中文核心并按 `vodka-continued-zh-<游戏版本>-vA.B.C.exe` 命名。
+4. 在清单仓库 `manifest.json` 的 `f10_zh_cores` 中，以每个原版核心的精确构建号 `<12hex>-20<12digits>` 为键登记：
+   `{ "version": "<游戏版本>", "pack_version": "<A.B.C>", "url": "<版本化附件URL>", "sha256": "<该文件SHA-256>" }`
+5. 提交推送清单 `main` 即可，客户端「开启中文 F10」会自动按新 URL 与 SHA-256 拉取新版（无需重发工具安装包）。
+
+## 代理输入说明
+
+代理栏支持直接填端口号（如 `3067`、`7890`，自动按 `socks5h://127.0.0.1:<端口>` 处理并做远程 DNS），也兼容完整地址（`socks5://...`、`http://...`）及 `IP:端口` 写法。
 
 ## 测试
 
