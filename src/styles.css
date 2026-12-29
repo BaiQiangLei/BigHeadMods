@@ -225,6 +225,116 @@ html, body {
   color: rgba(214, 198, 240, 0.42);
 }
 
+/* 安装目录下拉组合框 */
+.combo {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  display: flex;
+}
+
+.combo .input {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.combo-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 26px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #e8c8f0;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.combo-toggle:hover {
+  background: rgba(247, 91, 158, 0.2);
+  color: #ffffff;
+}
+
+.combo-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 310px;
+  overflow-y: auto;
+  z-index: 500;
+  background: rgba(24, 13, 44, 0.98);
+  border: 1px solid rgba(247, 91, 158, 0.38);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.combo-menu::-webkit-scrollbar { width: 6px; }
+.combo-menu::-webkit-scrollbar-thumb { background: rgba(247, 91, 158, 0.35); border-radius: 99px; }
+
+.combo-hint {
+  padding: 4px 8px 8px;
+  font-size: 11.5px;
+  color: rgba(224, 205, 245, 0.65);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 4px;
+}
+
+.combo-item {
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.combo-item:hover {
+  background: rgba(247, 91, 158, 0.2);
+}
+
+.combo-item.active .ci-path {
+  color: #ff9ec8;
+}
+
+.ci-path {
+  font-size: 13px;
+  color: #f5eeff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ci-meta {
+  font-size: 11.5px;
+  color: rgba(214, 198, 240, 0.65);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ci-vise-badge {
+  background: rgba(67, 217, 173, 0.16);
+  color: #5fe6c0;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.combo-empty {
+  padding: 12px 10px;
+  font-size: 12.5px;
+  color: rgba(224, 205, 245, 0.75);
+  line-height: 1.6;
+}
+
 .btn {
   border: none;
   font-family: inherit;

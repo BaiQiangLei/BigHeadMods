@@ -34,7 +34,12 @@
         <section class="card path-card">
           <div class="row">
             <label class="lbl">安装目录</label>
-            <input id="input-target" class="input" placeholder="选择启动器所在文件夹，如 C:\game\gta6\vodka-continued-win64-1.0.2" />
+            <div class="combo" id="target-combo">
+              <input id="input-target" class="input" autocomplete="off" placeholder="选择或输入启动器所在目录（每次启动自动扫描）" />
+              <button type="button" class="combo-toggle" id="btn-target-dropdown" title="展开扫描到的运行器目录">▾</button>
+              <div class="combo-menu hidden" id="target-menu"></div>
+            </div>
+            <button class="btn btn-dark btn-sm" id="btn-rescan-target" title="重新扫描电脑上的运行器目录">扫描</button>
             <button class="btn btn-dark" id="btn-browse">浏览…</button>
           </div>
           <div class="row">
@@ -188,7 +193,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.11</span>
+          <span class="ver-badge" id="ver-badge">v0.3.12</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text" id="status-text">就绪</span>

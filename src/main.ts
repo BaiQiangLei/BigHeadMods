@@ -27,6 +27,88 @@ interface SettingsDto {
   overrides: Record<string, string>;
 }
 
+interface TargetCandidateDto {
+  path: string;
+  exe_name: string;
+  has_vise: boolean;
+  source: string;
+}
+
+let targetCandidates: TargetCandidateDto[] = [];
+let targetMenuOpen = false;
+let targetScanning = false;
+
+function setTargetMenuOpen(open: boolean) {
+  targetMenuOpen = open;
+  document.getElementById("target-menu")?.classList.toggle("hidden", !open);
+  if (open) renderTargetMenu();
+}
+
+function renderTargetMenu() {
+  const menu = document.getElementById("target-menu");
+  if (!menu) return;
+  const cur = (document.getElementById("input-target") as HTMLInputElement | null)?.value.trim().toLowerCase() || "";
+  if (targetScanning) {
+    menu.innerHTML = `<div class="combo-empty">正在扫描电脑上的运行器目录（Vodka / Larp 启动器）…</div>`;
+    return;
+  }
+  if (targetCandidates.length === 0) {
+    menu.innerHTML = `<div class="combo-empty">暂未自动扫描到运行器目录，可点「浏览…」选择，或手动输入路径后按回车保存。</div>`;
+    return;
+  }
+  const items = targetCandidates
+    .map((c) => {
+      const active = c.path.toLowerCase() === cur ? " active" : "";
+      const badge = c.has_vise ? `<span class="ci-vise-badge">已装 VISE</span>` : "";
+      return `<div class="combo-item${active}" data-path="${escapeHtml(c.path)}" title="${escapeHtml(c.path)}">
+        <div class="ci-path">${escapeHtml(c.path)}</div>
+        <div class="ci-meta">${badge}<span>运行器：${escapeHtml(c.exe_name)} · 来源：${escapeHtml(c.source)}</span></div>
+      </div>`;
+    })
+    .join("");
+  menu.innerHTML = `<div class="combo-hint">扫描到 ${targetCandidates.length} 个运行器目录，点击切换；也可手动输入路径后回车</div>${items}`;
+}
+
+async function applyTargetPath(path: string, statusMsg: string) {
+  (document.getElementById("input-target") as HTMLInputElement).value = path;
+  await saveSettings();
+  setStatus(statusMsg);
+  renderTargetMenu();
+  await scanLocal();
+}
+
+async function discoverTargets(auto = false, openAfter = false) {
+  if (targetScanning) return;
+  targetScanning = true;
+  const btn = document.getElementById("btn-rescan-target") as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "扫描中…";
+  }
+  if (targetMenuOpen) renderTargetMenu();
+  try {
+    const cur = (document.getElementById("input-target") as HTMLInputElement).value.trim();
+    targetCandidates = await invoke<TargetCandidateDto[]>("discover_targets", { currentTarget: cur });
+    appendLog(`安装目录自动扫描完成：发现 ${targetCandidates.length} 个运行器目录`);
+    if (auto && !cur && targetCandidates.length > 0) {
+      const best = targetCandidates[0];
+      await applyTargetPath(best.path, `已自动定位安装目录：${best.path}（点右侧 ▾ 可切换其它目录）`);
+    }
+    if (openAfter) setTargetMenuOpen(true);
+    else renderTargetMenu();
+  } catch (e) {
+    appendLog(`安装目录扫描失败: ${e}`);
+    if (openAfter) setTargetMenuOpen(true);
+  } finally {
+    targetScanning = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "扫描";
+    }
+    if (targetMenuOpen) renderTargetMenu();
+  }
+}
+
 let modDefs: ModDef[] = [];
 const CHECKED_STORAGE_KEY = "bhm.checked.v1";
 function loadSavedChecked(): Record<string, boolean> {
@@ -583,16 +665,54 @@ function setupUiEvents() {
 
   document.getElementById("btn-browse")!.addEventListener("click", async () => {
     try {
+      setTargetMenuOpen(false);
       const dir = await invoke<string | null>("pick_folder");
       if (dir) {
-        (document.getElementById("input-target") as HTMLInputElement).value = dir;
-        await saveSettings();
-        setStatus(`已选择安装目录: ${dir}`);
-        await scanLocal();
+        await applyTargetPath(dir, `已选择安装目录: ${dir}`);
       }
     } catch (e) {
       appendLog(`目录选择失败: ${e}`);
     }
+  });
+
+  document.getElementById("btn-target-dropdown")!.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = !targetMenuOpen;
+    setTargetMenuOpen(next);
+    if (next && targetCandidates.length === 0 && !targetScanning) {
+      void discoverTargets(false, false);
+    }
+  });
+
+  document.getElementById("btn-rescan-target")!.addEventListener("click", () => {
+    void discoverTargets(false, true);
+  });
+
+  document.getElementById("target-menu")!.addEventListener("click", async (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLElement>(".combo-item");
+    if (!item || !item.dataset.path) return;
+    e.stopPropagation();
+    const chosen = item.dataset.path;
+    setTargetMenuOpen(false);
+    await applyTargetPath(chosen, `已选择安装目录: ${chosen}`);
+  });
+
+  const targetInput = document.getElementById("input-target") as HTMLInputElement;
+  targetInput.addEventListener("keydown", async (e) => {
+    if (e.key === "Escape") {
+      setTargetMenuOpen(false);
+    } else if (e.key === "ArrowDown" && !targetMenuOpen) {
+      setTargetMenuOpen(true);
+    } else if (e.key === "Enter") {
+      setTargetMenuOpen(false);
+      await saveSettings();
+      await scanLocal();
+      setStatus(`已保存安装目录: ${targetInput.value.trim()}`);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest("#target-combo")) setTargetMenuOpen(false);
   });
 
   document.getElementById("btn-refresh-list")!.addEventListener("click", () => loadAll());
@@ -821,6 +941,7 @@ async function init() {
   }
 
   await loadAll();
+  void discoverTargets(true);
 }
 
 init();

@@ -2,6 +2,7 @@
 
 mod config;
 mod detect;
+mod discover;
 mod engine;
 mod net;
 mod selfupdate;
@@ -434,6 +435,7 @@ fn main() {
             utils::extendedshops_fix,
             utils::open_folder,
             utils::open_url,
+            discover::discover_targets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BigHeadMods");
