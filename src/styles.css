@@ -409,7 +409,7 @@ html, body {
 .list-head {
   flex: 0 0 44px;
   display: grid;
-  grid-template-columns: 64px minmax(160px, 0.95fr) minmax(200px, 1.25fr) 105px 105px 100px 100px;
+  grid-template-columns: 60px minmax(150px, 0.9fr) minmax(180px, 1.2fr) 96px 96px 92px 92px 100px;
   align-items: center;
   background: rgba(24, 14, 44, 0.52);
   backdrop-filter: blur(10px);
@@ -464,7 +464,7 @@ html, body {
 
 .mod-row {
   display: grid;
-  grid-template-columns: 64px minmax(160px, 0.95fr) minmax(200px, 1.25fr) 105px 105px 100px 100px;
+  grid-template-columns: 60px minmax(150px, 0.9fr) minmax(180px, 1.2fr) 96px 96px 92px 92px 100px;
   align-items: center;
   height: 42px;
   border-radius: 11px;
@@ -519,6 +519,27 @@ html, body {
 
 .mod-row > div.cell-status.st-dim {
   color: rgba(230, 216, 255, 0.65);
+}
+
+.mod-row > div.cell-action {
+  overflow: visible;
+}
+
+.row-view-btn {
+  border: 1px solid rgba(255, 140, 200, 0.45);
+  background: rgba(216, 62, 138, 0.22);
+  color: #ffd8ec;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.row-view-btn:hover {
+  background: rgba(216, 62, 138, 0.48);
+  color: #ffffff;
 }
 
 .checkbox {
@@ -671,52 +692,6 @@ html, body {
   height: 8px;
   border-right: 2px solid rgba(255, 255, 255, 0.35);
   border-bottom: 2px solid rgba(255, 255, 255, 0.35);
-}
-
-/* 列表 + 日志 + 右侧竖向按钮栏 */
-.mods-body-row {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  gap: 10px;
-}
-
-.mods-left-col {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.right-rail {
-  flex: 0 0 42px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.view-project-side {
-  writing-mode: vertical-rl;
-  letter-spacing: 5px;
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  color: #ffe6f2;
-  background: linear-gradient(180deg, rgba(216, 62, 138, 0.85), rgba(133, 46, 140, 0.85));
-  border: 1px solid rgba(255, 145, 200, 0.35);
-  border-radius: 14px;
-  padding: 18px 9px;
-  cursor: pointer;
-  box-shadow: 0 6px 18px rgba(150, 35, 110, 0.28);
-  transition: filter 0.15s, transform 0.15s;
-}
-
-.view-project-side:hover {
-  filter: brightness(1.14);
-  transform: translateY(-1px);
 }
 
 /* 日志卡片（半透明毛玻璃，支持拉大） */

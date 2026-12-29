@@ -10,6 +10,7 @@ interface ModDef {
   id: string;
   name?: string;
   desc?: string;
+  project_url?: string;
   version?: string;
   default_checked?: boolean;
   requires?: string[];
@@ -125,7 +126,7 @@ function updateInstallBtn() {
 }
 
 function renderHead() {
-  const cols = ["勾选", "Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态"];
+  const cols = ["勾选", "Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态", "查看项目"];
   document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 2 ? "head-desc" : ""}">${c}</div>`).join("");
 }
 
@@ -152,6 +153,7 @@ function renderRows() {
         <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
         <div>${escapeHtml(r.src)}</div>
         <div class="cell-status ${r.cls}">${r.text}</div>
+        <div class="cell-action"><button type="button" class="row-view-btn" data-view="${escapeHtml(r.id)}" title="在浏览器打开该 Mod 对应的项目地址">查看项目</button></div>
       </div>`;
     })
     .join("");
@@ -531,8 +533,24 @@ function setupUiEvents() {
   renderRows();
 
   const body = document.getElementById("list-body")!;
-  body.addEventListener("click", (e) => {
+  body.addEventListener("click", async (e) => {
     const target = e.target as HTMLElement;
+    const viewBtn = target.closest<HTMLElement>(".row-view-btn");
+    if (viewBtn) {
+      e.stopPropagation();
+      const m = modDefs.find((x) => x.id === viewBtn.dataset.view);
+      const url = m?.project_url || (m?.repo ? `https://github.com/${m.repo}` : "") || (m?.path && /^https?:\/\//.test(m.path) ? m.path : "");
+      if (!url) {
+        setStatus("该 Mod 暂无项目地址");
+        return;
+      }
+      try {
+        await invoke("open_url", { url });
+      } catch (err) {
+        setStatus(`打开项目地址失败: ${err}`);
+      }
+      return;
+    }
     const rowEl = target.closest<HTMLElement>(".mod-row");
     if (!rowEl) return;
     const id = rowEl.dataset.id!;
@@ -713,14 +731,6 @@ function setupUiEvents() {
   });
 
   setupLogResize();
-
-  document.getElementById("btn-view-project")!.addEventListener("click", async () => {
-    try {
-      await invoke("open_url", { url: "https://github.com/BaiQiangLei/BigHeadMods" });
-    } catch (e) {
-      setStatus(`打开项目页面失败: ${e}`);
-    }
-  });
 
   document.getElementById("btn-qq-group")!.addEventListener("click", async () => {
     const qq = "1132587908";

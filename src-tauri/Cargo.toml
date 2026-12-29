@@ -1,6 +1,6 @@
 [package]
 name = "bighead-mods"
-version = "0.3.10"
+version = "0.3.11"
 description = "BigHeadMods - MOD manager"
 edition = "2021"
 rust-version = "1.77"
