@@ -2322,3 +2322,5 @@ html, body {
 }
 
 .dd-cover { height: auto; aspect-ratio: 16 / 9; min-height: 0; }
+
+.mod-cover-img { animation: none !important; }

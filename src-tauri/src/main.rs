@@ -241,6 +241,58 @@ async fn load_manifest(
     }))
 }
 
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[tauri::command]
+async fn hydrate_covers(proxy: String, covers: Vec<(String, String)>) -> Result<serde_json::Map<String, Value>, String> {
+    tokio::task::spawn_blocking(move || {
+        use sha2::Digest;
+        let cache_dir = config::config_dir().join("cover-cache");
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let client = net::blocking_client(&proxy)?;
+        let mut out = serde_json::Map::new();
+        for (id, url) in covers {
+            if id.is_empty() || url.is_empty() || !url.starts_with("https://") && !url.starts_with("http://") {
+                continue;
+            }
+            let mut hasher = sha2::Sha256::new();
+            hasher.update(url.as_bytes());
+            let tag = hex::encode(hasher.finalize())[..10].to_string();
+            let dst = cache_dir.join(format!("{id}-{tag}.jpg"));
+            if !dst.is_file() || std::fs::metadata(&dst).map(|m| m.len() < 1000).unwrap_or(true) {
+                let _ = std::fs::remove_file(&dst);
+                let log = |_: String| {};
+                if net::download_to_file(&client, &url, &dst, "封面图", &log).is_err() {
+                    let _ = std::fs::remove_file(&dst);
+                    continue;
+                }
+            }
+            if let Ok(bytes) = std::fs::read(&dst) {
+                if bytes.len() > 100 && bytes.starts_with(&[0xFF, 0xD8]) {
+                    out.insert(url.clone(), Value::String(format!("data:image/jpeg;base64,{}", base64_encode(&bytes))));
+                }
+            }
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| format!("封面缓存任务异常: {e}"))?
+}
+
 #[tauri::command]
 fn sources_get(state: State<'_, Arc<Shared>>) -> Value {
     sources_view(&state)
@@ -657,6 +709,7 @@ fn main() {
             sources_set_enabled,
             sources_remove,
             source_test,
+            hydrate_covers,
             scan_local,
             query_online,
             pick_folder,

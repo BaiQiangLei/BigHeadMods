@@ -388,7 +388,8 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const srcLabel = modSourceLabel(m);
     const cat = categoryOf(m);
     const desc = (r.desc || "").trim() || "暂无介绍";
-    const coverImg = m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" loading="lazy" decoding="async" onerror="this.remove()" alt="" />` : "";
+    const dataUrl = m.cover ? coverDataMap[m.cover] : undefined;
+    const coverImg = dataUrl ? `<img class="mod-cover-img" src="${dataUrl}" decoding="async" alt="" />` : "";
     const footBtns = r.loc === "未安装"
       ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="install" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
       : `<div class="card-btn-group">${r.text === "可更新" ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="update" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="btn btn-dark card-install-btn btn-uninstall-sm" data-card-action="uninstall" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
@@ -568,6 +569,7 @@ async function loadAll() {
     }
     syncCategoryOptions();
     renderRows();
+    void hydrateCovers();
     setStatus(`清单已加载，共 ${modDefs.length} 项`);
     void checkAppUpdate(true);
     await scanLocal();
@@ -1344,6 +1346,30 @@ interface SourceItemDto {
 }
 
 let sourcesCache: SourceItemDto[] = [];
+let coverDataMap: Record<string, string> = {};
+let coverHydrating = false;
+
+async function hydrateCovers() {
+  if (coverHydrating) return;
+  const covers: [string, string][] = [];
+  for (const m of modDefs) {
+    if (m.cover && !coverDataMap[m.cover]) covers.push([m.id, m.cover]);
+  }
+  if (covers.length === 0) return;
+  coverHydrating = true;
+  try {
+    const res = await invoke<Record<string, string>>("hydrate_covers", { proxy: inputVals().proxy, covers });
+    Object.assign(coverDataMap, res || {});
+    renderRows();
+    if (!document.getElementById("drawer-detail")!.classList.contains("hidden") && detailModId) {
+      fillDetailDrawer(detailModId);
+    }
+  } catch (e) {
+    appendLog(`封面图缓存失败（已用备用封面）：${e}`);
+  } finally {
+    coverHydrating = false;
+  }
+}
 
 function closeAllDrawers() {
   document.getElementById("drawer-mask")!.classList.add("hidden");
@@ -1367,8 +1393,9 @@ function fillDetailDrawer(id: string) {
   const cover = document.getElementById("dd-cover")!;
   cover.className = `dd-cover cover-${modThemeIdx(m.id)}`;
   const wm = escapeHtml(modWatermark(m));
+  const coverData = m.cover ? coverDataMap[m.cover] : undefined;
   cover.innerHTML =
-    (m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" onerror="this.remove()" alt="" style="z-index:2" />` : "") +
+    (coverData ? `<img class="mod-cover-img" src="${coverData}" decoding="async" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2" />` : "") +
     `<span class="dd-cover-tag" id="dd-cover-tag">${escapeHtml(cat)}</span><span class="dd-cover-watermark" id="dd-cover-watermark" style="position:relative;z-index:1">${wm}</span>`;
   document.getElementById("dd-cat")!.textContent = cat;
   document.getElementById("dd-status")!.textContent = r.text;
