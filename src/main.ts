@@ -560,6 +560,10 @@ function tqInputPath() {
   return el ? el.value.trim() : "";
 }
 
+function baseName(p: string) {
+  return p ? (p.split(/[\\/]/).pop() || p) : "";
+}
+
 async function refreshTequilaStatus() {
   const badge = document.getElementById("st-tq-mode");
   if (!badge) return;
@@ -572,12 +576,18 @@ async function refreshTequilaStatus() {
     }
     const pathEl = document.getElementById("input-tq-path") as HTMLInputElement;
     if (!pathEl.value.trim()) pathEl.value = st.dir;
+    const coreDesc = st.activeCore === "zh"
+      ? (st.zhVersion === "最新" ? "中文核心 · 词典最新" : `中文核心 · 词典${st.zhVersion || "待更新"}`)
+      : st.activeCore === "original"
+        ? "英文原版核心"
+        : "未配置";
     document.getElementById("tq-core-info")!.textContent =
-      `目录：${st.dir}\n当前启动器核心：${st.larpExe || "未配置"}（${st.activeCore === "zh" ? `中文核心 · 词典${st.zhVersion}` : st.activeCore === "original" ? "原版核心" : "其它路径"}）`;
+      `目录：${st.dir}\n当前启动核心：${baseName(st.larpExe) || "未配置"}（${coreDesc}）`;
     if (st.activeCore === "zh") {
-      setBadge("st-tq-mode", st.zhVersion === "最新" ? "Tequila 中文 F10 已开启" : `中文核心已开启（${st.zhVersion}，可点更新）`, "b-green");
+      const isLatest = st.zhVersion === "最新";
+      setBadge("st-tq-mode", isLatest ? "中文 F10 已开启（最新）" : "中文已开启（词典非最新，点更新）", isLatest ? "b-green" : "b-pink");
     } else {
-      setBadge("st-tq-mode", "Tequila 当前为原版核心", "b-dim");
+      setBadge("st-tq-mode", "当前为英文原版", "b-dim");
     }
   } catch (e) {
     appendLog(`读取 Tequila 状态失败: ${e}`);
@@ -687,11 +697,14 @@ async function refreshUtilityStatus() {
     const st = await invoke<UtilityStatus>("utility_status", { target });
     const f10Badge = st.f10ZhActive
       ? st.zhVersionMatch === false
-        ? `已开启中文核心（版本滞后，点开启自动同步 ${st.origCommit || ""}）`
-        : `已开启中文核心${st.zhCommit ? `（${st.zhCommit} 版本一致）` : ""}`
-      : "当前原版英文核心";
+        ? "中文核心版本滞后，点更新"
+        : "中文 F10 已开启（版本一致）"
+      : "当前为英文原版";
     setBadge("st-f10-mode", f10Badge, st.f10ZhActive ? (st.zhVersionMatch === false ? "b-pink" : "b-green") : "b-dim");
-    document.getElementById("tools-larp-path")!.textContent = `当前启动器核心：${st.larpExe || "未配置"}${st.origCommit ? ` · 原版 commit ${st.origCommit}` : ""}`;
+    const larpName = baseName(st.larpExe);
+    const coreTag = st.f10ZhActive ? (st.zhVersionMatch === false ? "（中文核心 · 版本滞后）" : "（中文核心）") : larpName ? "（英文原版）" : "";
+    document.getElementById("tools-larp-path")!.textContent =
+      `安装目录：${inputVals().target || "未设置"}\n当前启动核心：${larpName || "未配置"}${coreTag}`;
 
     const lock = st.modmeeLockLeaveFront ?? "未设置";
     setBadge("st-modmee-lock", lock === "1" ? "共存已开启 (=1)" : `当前 lock_leave_front=${lock}`, lock === "1" ? "b-green" : "b-pink");

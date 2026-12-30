@@ -190,18 +190,20 @@ pub async fn tequila_get_status(target: String) -> Result<Value, String> {
             }
             None => (String::new(), false),
         };
-        let zh_path = dir.join("tequila-zh.exe");
-        let zh_present = zh_path.is_file();
-        let active_core = if larp_exe.to_lowercase().ends_with("tequila-zh.exe") {
+        let larp_low = larp_exe.to_lowercase();
+        let active_is_zh = larp_low.ends_with("tequila-zh.exe") || larp_low.ends_with("tequila-zh-v2.exe");
+        let active_core = if active_is_zh {
             "zh"
-        } else if larp_exe.to_lowercase().ends_with("tequila.exe") {
+        } else if larp_low.ends_with("tequila.exe") {
             "original"
         } else {
             "other"
         };
+        let zh_path = if active_is_zh { PathBuf::from(&larp_exe) } else { dir.join("tequila-zh.exe") };
+        let zh_present = zh_path.is_file() || dir.join("tequila-zh.exe").is_file();
         let expected_sha = cat.get("zh_core").and_then(|z| z.get("sha256")).and_then(|s| s.as_str()).unwrap_or("");
-        let mut zh_version = if zh_present { "旧版本" } else { "未安装" }.to_string();
-        if zh_present {
+        let mut zh_version = if zh_path.is_file() { "旧版本" } else { "未安装" }.to_string();
+        if zh_path.is_file() {
             if let Ok(h) = sha256_of(&zh_path) {
                 if h.eq_ignore_ascii_case(expected_sha) {
                     zh_version = "最新".to_string();

@@ -120,34 +120,35 @@
 
             <section class="card tool-card">
               <div class="tool-head">
-                <h3>F10 菜单中文汉化</h3>
+                <h3>Vodka F10 中文汉化</h3>
                 <span class="badge" id="st-f10-mode">读取中…</span>
               </div>
-              <p class="desc">中文核心放在当前原版核心目录下的 <code>vodka-continued-zh.exe</code>（与 <code>vodka-continued.exe</code> 并排，原版 exe 不动），启动器改选它启动；DLL、mods、plugins 同目录原生共用，不建额外目录或链接。开启时按原版精确构建号<strong>优先在线下载预编译好的成品中文核心（无需本机安装 Rust 编译环境）</strong>，构建号带官方 stamp、启动器无版本不一致提示；暂未收录预编译包的版本才尝试本机源码编译（需本机有 Rust 与 VS C++ 工具）。同目录 <code>f10_zh.tsv</code> 支持补词热生效。</p>
+              <p class="desc">把 Vodka / Vodka Continued 的 F10 菜单翻译成中文。在原版旁边放 <code>vodka-continued-zh.exe</code> 并让启动器改用它启动，<strong>原版 exe 不动</strong>；优先下载匹配版本的成品中文核心，无需安装 Rust。</p>
               <p class="path-note" id="tools-larp-path">当前核心：…</p>
+              <p class="desc zh-tip">跟随上方「安装目录」；支持 <code>f10_zh.tsv</code> 热补词，切换前请先退出游戏。</p>
               <div class="tool-btns">
-                <button class="btn btn-pink" id="btn-f10-on">开启中文 F10</button>
-                <button class="btn btn-dark" id="btn-f10-off">切回英文原版</button>
+                <button class="btn btn-pink" id="btn-f10-on">开启 / 更新中文 F10</button>
+                <button class="btn btn-dark" id="btn-f10-off">切回原版</button>
               </div>
             </section>
 
-            <section class="card tool-card tq-card">
+            <section class="card tool-card">
               <div class="tool-head">
                 <h3>Tequila F10 中文汉化</h3>
                 <span class="badge" id="st-tq-mode">读取中…</span>
               </div>
               <div class="tq-path-row">
                 <label class="lbl">Tequila 目录</label>
-                <input id="input-tq-path" class="input" placeholder="留空自动定位 Tequila 目录（含 tequila.exe 的文件夹），也可手动选择" />
+                <input id="input-tq-path" class="input" placeholder="留空自动定位 Tequila 目录（含 tequila.exe 的文件夹）" />
                 <button class="btn btn-dark btn-sm" id="btn-tq-browse">浏览…</button>
-                <button class="btn btn-dark btn-sm" id="btn-tq-refresh">刷新状态</button>
+                <button class="btn btn-dark btn-sm" id="btn-tq-refresh">刷新</button>
               </div>
               <p class="path-note" id="tq-core-info">当前核心：…</p>
+              <p class="desc zh-tip">原版 <code>tequila.exe</code> 不动，词典支持 <code>f10_zh.tsv</code> 2 秒热补词；切换前请先退出游戏。</p>
               <div class="tool-btns">
-                <button class="btn btn-pink" id="btn-tq-zh-on">开启 / 更新中文 F10（国内 OSS）</button>
-                <button class="btn btn-dark" id="btn-tq-zh-off">切回原版核心</button>
+                <button class="btn btn-pink" id="btn-tq-zh-on">开启 / 更新中文 F10</button>
+                <button class="btn btn-dark" id="btn-tq-zh-off">切回原版</button>
               </div>
-              <p class="desc">不覆盖原版 <code>tequila.exe</code>，在旁边放 <code>tequila-zh.exe</code> 并让启动器改选它启动；词典 3550+ 词条并支持带变量提示翻译，旁边 <code>f10_zh.tsv</code> 可 2 秒热改补词。<strong>切换前请先退出游戏</strong>（工具会自动关闭启动器保存配置并恢复管线进度横幅）。</p>
             </section>
 
             <section class="card tool-card">
@@ -236,7 +237,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.16</span>
+          <span class="ver-badge" id="ver-badge">v0.3.17</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text" id="status-text">就绪</span>
