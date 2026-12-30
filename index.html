@@ -73,31 +73,32 @@
           <div class="market-row-sub">
             <div class="source-pills" id="source-pills"></div>
             <div class="market-selects">
-              <select id="select-mod-cat" class="input market-select"><option value="">所有分类</option></select>
-              <select id="select-mod-sort" class="input market-select">
-                <option value="default">默认顺序</option>
-                <option value="name">名称 A-Z</option>
-                <option value="installed">已安装优先</option>
-                <option value="update">可更新优先</option>
-              </select>
+              <div class="ndrop" id="ndrop-cat">
+                <button type="button" class="ndrop-btn" id="ndrop-cat-btn">
+                  <span id="ndrop-cat-label">所有分类</span>
+                  <svg class="ndrop-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+                </button>
+                <div class="ndrop-menu hidden" id="ndrop-cat-menu"></div>
+              </div>
+              <div class="ndrop" id="ndrop-sort">
+                <button type="button" class="ndrop-btn" id="ndrop-sort-btn">
+                  <span id="ndrop-sort-label">默认顺序</span>
+                  <svg class="ndrop-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+                </button>
+                <div class="ndrop-menu hidden" id="ndrop-sort-menu"></div>
+              </div>
             </div>
           </div>
         </section>
 
-        <section class="batch-strip">
-          <div class="tool-left">
-            <button class="btn btn-dark btn-xs" id="btn-check-all">全选</button>
-            <button class="btn btn-dark btn-xs" id="btn-uncheck-all">全不选</button>
-            <button class="filter-chip filter-btn" data-filter="已勾选">已勾选筛选</button>
-            <button class="btn btn-dark btn-xs" id="btn-local-pkg">指定本地包…</button>
-            <button class="btn btn-dark btn-xs" id="btn-clear-override">清除覆盖</button>
-            <button class="btn btn-dark btn-xs btn-danger-text" id="btn-uninstall" title="卸载当前勾选的 Mod（需先退出游戏）">卸载勾选…</button>
-          </div>
-          <label class="switch-label">
-            <span class="switch" id="switch-force"><span class="knob"></span></span>
-            <span>强制重装</span>
-          </label>
-        </section>
+        <div class="hidden" id="legacy-batch-controls">
+          <button id="btn-check-all">全选</button>
+          <button id="btn-uncheck-all">全不选</button>
+          <button id="btn-local-pkg">指定本地包…</button>
+          <button id="btn-clear-override">清除覆盖</button>
+          <button id="btn-uninstall">卸载勾选…</button>
+          <span class="switch" id="switch-force"><span class="knob"></span></span>
+        </div>
 
         <div id="mod-grid" class="mod-grid"></div>
         <section class="list-wrap hidden" id="list-wrap">
@@ -268,13 +269,13 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.0</span>
+          <span class="ver-badge" id="ver-badge">v0.4.1</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
         </div>
         <div class="status-right">
-          <button class="btn btn-pink btn-lg" id="btn-install-main">▶ 安装/更新勾选 (0)</button>
+          <button class="btn btn-pink btn-lg" id="btn-install-main" title="只更新有新版本的已安装模组，已是最新的会自动跳过">一键更新</button>
         </div>
       </footer>
 
@@ -326,15 +327,12 @@
           <p class="dd-desc" id="dd-desc">-</p>
           <div class="dd-extra" id="dd-extra"></div>
           <div class="dd-actions">
-            <button type="button" class="btn btn-pink dd-btn-block" id="btn-dd-install">安装 / 更新</button>
+            <button type="button" class="btn btn-pink dd-btn-block" id="btn-dd-install">安装此 Mod</button>
             <div class="dd-btn-row">
-              <button type="button" class="btn btn-dark" id="btn-dd-check">勾选</button>
               <button type="button" class="btn btn-dark" id="btn-dd-local-pkg">指定本地包…</button>
-            </div>
-            <div class="dd-btn-row">
               <button type="button" class="btn btn-dark" id="btn-dd-open-page">打开它的页面</button>
-              <button type="button" class="btn btn-dark dd-btn-danger" id="btn-dd-uninstall">卸载</button>
             </div>
+            <button type="button" class="btn btn-dark dd-btn-block dd-btn-danger" id="btn-dd-uninstall">卸载此 Mod</button>
           </div>
         </div>
       </aside>
@@ -355,7 +353,7 @@
             </div>
             <div>
               <label class="src-field-k">格式</label>
-              <select id="src-new-format" class="input"><option value="auto">自动（JSON 清单）</option></select>
+              <div class="ndrop-static">自动（JSON 清单）</div>
             </div>
           </div>
           <div class="dd-btn-row src-btn-row">

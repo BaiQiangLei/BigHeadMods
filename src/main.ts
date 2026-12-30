@@ -282,16 +282,26 @@ function checkedIds(): string[] {
   return modDefs.filter((m) => checkedMap[m.id]).map((m) => m.id);
 }
 
+function updatableIds(): string[] {
+  return modDefs.filter((m) => rowDisplay(m).text === "可更新").map((m) => m.id);
+}
+
 function updateInstallBtn() {
   const btn = document.getElementById("btn-install-main") as HTMLButtonElement | null;
   if (!btn) return;
-  btn.disabled = busy;
-  btn.textContent = busy ? "安装中…" : `▶ 安装/更新勾选 (${checkedIds().length})`;
+  const n = updatableIds().length;
+  btn.disabled = busy || n === 0;
+  btn.textContent = busy ? "更新中…" : n > 0 ? `一键更新 (${n})` : "全部已是最新";
+}
+
+async function updateAllOutdated() {
+  const ids = updatableIds();
+  await startInstallForIds(ids, "当前没有需要更新的 Mod（已是最新的会自动跳过）");
 }
 
 function renderHead() {
-  const cols = ["勾选", "Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态", "查看项目"];
-  document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 2 ? "head-desc" : ""}">${c}</div>`).join("");
+  const cols = ["Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态", "查看项目"];
+  document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 1 ? "head-desc" : ""}">${c}</div>`).join("");
 }
 
 function visibleRows() {
@@ -314,18 +324,43 @@ function visibleRows() {
   return list;
 }
 
-function syncCategoryOptions() {
-  const sel = document.getElementById("select-mod-cat") as HTMLSelectElement | null;
-  if (!sel) return;
+function catChoiceList(): { value: string; label: string }[] {
   const cats: string[] = [];
   for (const m of modDefs) {
     const c = categoryOf(m);
     if (!cats.includes(c)) cats.push(c);
   }
-  const cur = activeCategory;
-  sel.innerHTML = `<option value="">所有分类</option>` + cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-  sel.value = cats.includes(cur) ? cur : "";
-  if (sel.value !== cur) activeCategory = "";
+  return [{ value: "", label: "所有分类" }, ...cats.map((c) => ({ value: c, label: c }))];
+}
+
+const SORT_CHOICES = [
+  { value: "default", label: "默认顺序" },
+  { value: "name", label: "名称 A-Z" },
+  { value: "installed", label: "已安装优先" },
+  { value: "update", label: "可更新优先" },
+];
+
+function renderNiceDropMenus() {
+  const cats = catChoiceList();
+  if (activeCategory && !cats.some((c) => c.value === activeCategory)) activeCategory = "";
+  const catMenu = document.getElementById("ndrop-cat-menu")!;
+  catMenu.innerHTML = cats.map((c) => `<button type="button" class="ndrop-item ${c.value === activeCategory ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === activeCategory ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
+  document.getElementById("ndrop-cat-label")!.textContent = cats.find((c) => c.value === activeCategory)?.label || "所有分类";
+
+  const sortMenu = document.getElementById("ndrop-sort-menu")!;
+  sortMenu.innerHTML = SORT_CHOICES.map((c) => `<button type="button" class="ndrop-item ${c.value === sortBy ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === sortBy ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
+  document.getElementById("ndrop-sort-label")!.textContent = SORT_CHOICES.find((c) => c.value === sortBy)?.label || "默认顺序";
+}
+
+function closeAllNiceDrops() {
+  for (const id of ["ndrop-cat", "ndrop-sort"]) {
+    document.getElementById(id)?.classList.remove("open");
+    document.getElementById(`${id}-menu`)?.classList.add("hidden");
+  }
+}
+
+function syncCategoryOptions() {
+  renderNiceDropMenus();
 }
 
 function renderSourcePills() {
@@ -353,16 +388,16 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const srcLabel = modSourceLabel(m);
     const cat = categoryOf(m);
     const desc = (r.desc || "").trim() || "暂无介绍";
-    const btnLabel = r.text === "可更新" ? "更新" : r.loc === "未安装" ? "安装" : "重装";
-    const btnCls = r.text === "可更新" ? "btn-pink" : "btn-dark";
     const coverImg = m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" onerror="this.remove()" alt="" />` : "";
-    return `<div class="mod-card ${r.checked ? "selected" : ""}" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
+    const footBtns = r.loc === "未安装"
+      ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="install" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
+      : `<div class="card-btn-group">${r.text === "可更新" ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="update" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="btn btn-dark card-install-btn btn-uninstall-sm" data-card-action="uninstall" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
+    return `<div class="mod-card" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
       <div class="mod-cover cover-${theme}">
         ${coverImg}
         <span class="cover-watermark">${escapeHtml(modWatermark(m))}</span>
         <span class="cover-cat">${escapeHtml(cat)}</span>
         <span class="card-status-pill ${r.cls}">${escapeHtml(r.text)}</span>
-        <span class="card-check-wrap" data-card-check="${escapeHtml(r.id)}" title="勾选用于底部批量安装"><span class="checkbox ${r.checked ? "checked" : ""}"></span></span>
       </div>
       <div class="mod-card-body">
         <div class="mod-card-title" title="${escapeHtml(r.name || r.id)}">${escapeHtml(r.name || r.id)}${overrides[r.id] ? " ✓" : ""}</div>
@@ -373,7 +408,7 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
             <span>本地 ${escapeHtml(r.loc)}</span>
             <span class="card-ver-sub ${r.cls}">${r.text === "未安装" ? escapeHtml(r.onl) : escapeHtml(r.text)}</span>
           </div>
-          <button type="button" class="btn ${btnCls} card-install-btn" data-card-install="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>${btnLabel}</button>
+          ${footBtns}
         </div>
       </div>
     </div>`;
@@ -392,11 +427,10 @@ function renderRows() {
   } else {
     body.innerHTML = list
       .map((r) => {
-        const cls = ["mod-row", r.checked ? "selected" : ""].filter(Boolean).join(" ");
+        const cls = "mod-row";
         const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
         const desc = (r.desc || "").trim() || "—";
         return `<div class="${cls}" data-id="${r.id}">
-          <div><span class="checkbox ${r.checked ? "checked" : ""}" data-check="${r.id}"></span></div>
           <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
           <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
           <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
@@ -542,10 +576,6 @@ async function loadAll() {
     setStatus(`清单加载失败: ${e}`);
     appendLog(`清单加载失败: ${e}`);
   }
-}
-
-async function startInstall() {
-  await startInstallForIds(checkedIds(), "没有勾选任何 Mod，请先勾选要安装的项");
 }
 
 async function startInstallForIds(ids: string[], emptyTip = "没有可安装的 Mod") {
@@ -1031,9 +1061,7 @@ function setupUiEvents() {
     }
     const rowEl = target.closest<HTMLElement>(".mod-row");
     if (!rowEl) return;
-    const id = rowEl.dataset.id!;
-    checkedMap[id] = !checkedMap[id];
-    renderRows();
+    openDetailDrawer(rowEl.dataset.id!);
   });
 
   document.querySelectorAll<HTMLElement>(".filter-btn").forEach((btn) => {
@@ -1180,7 +1208,7 @@ function setupUiEvents() {
     }
   });
 
-  document.getElementById("btn-install-main")!.addEventListener("click", () => startInstall());
+  document.getElementById("btn-install-main")!.addEventListener("click", () => { void updateAllOutdated(); });
 
   const uninstallModal = document.getElementById("uninstall-modal")!;
   document.getElementById("btn-uninstall")!.addEventListener("click", () => {
@@ -1361,9 +1389,10 @@ function fillDetailDrawer(id: string) {
   document.getElementById("dd-extra")!.innerHTML = extra.map((s) => `<div>${s}</div>`).join("");
 
   const installBtn = document.getElementById("btn-dd-install") as HTMLButtonElement;
-  installBtn.textContent = r.text === "可更新" ? "更新此 Mod" : r.loc === "未安装" ? "安装此 Mod" : "重新安装此 Mod";
+  const canInstall = r.loc === "未安装" || r.text === "可更新";
+  installBtn.style.display = canInstall ? "" : "none";
+  installBtn.textContent = r.text === "可更新" ? "更新此 Mod" : "安装此 Mod";
   installBtn.disabled = busy;
-  (document.getElementById("btn-dd-check") as HTMLButtonElement).textContent = checkedMap[m.id] ? "取消勾选" : "勾选此 Mod";
   (document.getElementById("btn-dd-uninstall") as HTMLButtonElement).disabled = r.loc === "未安装" || busy;
   (document.getElementById("btn-dd-open-page") as HTMLButtonElement).disabled = !m.project_url;
 }
@@ -1438,13 +1467,29 @@ function bindMarketActions() {
     searchQuery = (e.target as HTMLInputElement).value;
     renderRows();
   });
-  document.getElementById("select-mod-cat")!.addEventListener("change", (e) => {
-    activeCategory = (e.target as HTMLSelectElement).value;
-    renderRows();
-  });
-  document.getElementById("select-mod-sort")!.addEventListener("change", (e) => {
-    sortBy = (e.target as HTMLSelectElement).value;
-    renderRows();
+  for (const id of ["ndrop-cat", "ndrop-sort"]) {
+    document.getElementById(`${id}-btn`)!.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = !document.getElementById(`${id}-menu`)!.classList.contains("hidden");
+      closeAllNiceDrops();
+      if (!isOpen) {
+        renderNiceDropMenus();
+        document.getElementById(id)!.classList.add("open");
+        document.getElementById(`${id}-menu`)!.classList.remove("hidden");
+      }
+    });
+    document.getElementById(`${id}-menu`)!.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = (e.target as HTMLElement).closest<HTMLButtonElement>(".ndrop-item");
+      if (!item) return;
+      if (id === "ndrop-cat") activeCategory = item.dataset.val || "";
+      else sortBy = item.dataset.val || "default";
+      closeAllNiceDrops();
+      renderRows();
+    });
+  }
+  document.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest(".ndrop")) closeAllNiceDrops();
   });
   document.getElementById("btn-view-mode")!.addEventListener("click", () => {
     modViewMode = modViewMode === "grid" ? "list" : "grid";
@@ -1461,21 +1506,20 @@ function bindMarketActions() {
 
   document.getElementById("mod-grid")!.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
-    const installBtn = target.closest<HTMLButtonElement>("[data-card-install]");
-    if (installBtn) {
+    const actionBtn = target.closest<HTMLButtonElement>("[data-card-action]");
+    if (actionBtn) {
       e.stopPropagation();
-      const id = installBtn.dataset.cardInstall!;
       if (busy) return;
-      checkedMap[id] = true;
-      void startInstallForIds([id]);
-      return;
-    }
-    const checkWrap = target.closest<HTMLElement>("[data-card-check]");
-    if (checkWrap) {
-      e.stopPropagation();
-      const id = checkWrap.dataset.cardCheck!;
-      checkedMap[id] = !checkedMap[id];
-      renderRows();
+      const id = actionBtn.dataset.id!;
+      const action = actionBtn.dataset.cardAction;
+      if (action === "install" || action === "update") {
+        void startInstallForIds([id]);
+      } else if (action === "uninstall") {
+        const m = modDefs.find((x) => x.id === id);
+        pendingUninstallIds = [id];
+        document.getElementById("uninstall-modal-text")!.textContent = `即将卸载「${m?.name || id}」。`;
+        document.getElementById("uninstall-modal")!.classList.remove("hidden");
+      }
       return;
     }
     const card = target.closest<HTMLElement>(".mod-card");
@@ -1488,7 +1532,7 @@ function bindMarketActions() {
   document.getElementById("btn-dd-close")!.addEventListener("click", closeAllDrawers);
   document.getElementById("btn-ds-close")!.addEventListener("click", closeAllDrawers);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeAllDrawers();
+    if (e.key === "Escape") { closeAllDrawers(); closeAllNiceDrops(); }
   });
 
   document.getElementById("btn-dd-install")!.addEventListener("click", () => {
@@ -1497,11 +1541,6 @@ function bindMarketActions() {
     checkedMap[id] = true;
     closeAllDrawers();
     void startInstallForIds([id]);
-  });
-  document.getElementById("btn-dd-check")!.addEventListener("click", () => {
-    if (!detailModId) return;
-    checkedMap[detailModId] = !checkedMap[detailModId];
-    renderRows();
   });
   document.getElementById("btn-dd-local-pkg")!.addEventListener("click", () => {
     if (detailModId) void chooseLocalOverrideForId(detailModId);
