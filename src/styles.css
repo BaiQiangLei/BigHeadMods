@@ -1104,8 +1104,45 @@ html, body {
 .rt-action-row {
   align-items: center;
   flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+
+.rt-collapse-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(20, 12, 36, 0.36);
+  color: #e8dcff;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.rt-collapse-bar:hover {
+  background: rgba(40, 22, 68, 0.5);
+  border-color: rgba(247, 91, 158, 0.4);
+}
+
+.rt-toggle-hint {
+  color: #f78ac0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rt-cache-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .rt-opt-label {

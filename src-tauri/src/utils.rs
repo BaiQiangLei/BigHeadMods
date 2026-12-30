@@ -681,8 +681,14 @@ pub fn extendedshops_fix(target: String) -> Result<String, String> {
 
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
-    if !Path::new(&path).exists() {
-        return Err(format!("目录不存在: {path}"));
+    let p = Path::new(&path);
+    if !p.exists() {
+        let is_cache = p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(".mod-pack-cache")).unwrap_or(false);
+        if is_cache {
+            fs::create_dir_all(p).map_err(|e| format!("创建缓存目录失败: {e}"))?;
+        } else {
+            return Err(format!("目录不存在: {path}"));
+        }
     }
     #[cfg(windows)]
     {

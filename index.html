@@ -96,26 +96,24 @@
           <div class="tools-grid">
             <section class="card tool-card tq-card" id="rt-card">
               <div class="tool-head">
-                <h3>运行环境一键安装（支持 Vodka / Vodka Continued / Tequila）</h3>
+                <h3>运行库一键安装</h3>
                 <span class="badge" id="st-rt-mode">读取中…</span>
               </div>
-              <p class="desc">DLSS / FSR / XeSS / Streamline / Agility / SDL3 / MFG-Unlocker 等运行组件为两个启动器共用。全程<strong>国内 OSS 直连下载 + 官方 SHA-256 逐文件校验</strong>；自动识别所选目录属于 Tequila 还是 Vodka 系，套用对应官方校验标准（自动处理 MFG-Unlocker 1.8.2 / 1.8.1 版本差异与 SDL3 许可文件名差异）。<strong>安装前请先退出游戏。</strong></p>
-              <div class="tq-path-row">
-                <label class="lbl">启动器目录</label>
-                <input id="input-rt-path" class="input" list="rt-dir-datalist" placeholder="留空默认用上方安装目录；可下拉选择已扫描到的启动器目录，也可手动输入" />
-                <datalist id="rt-dir-datalist"></datalist>
-                <button class="btn btn-dark btn-sm" id="btn-rt-browse">浏览…</button>
-                <button class="btn btn-dark btn-sm" id="btn-rt-scan">扫描目录</button>
-                <button class="btn btn-dark btn-sm" id="btn-rt-refresh">刷新状态</button>
-              </div>
+              <p class="desc">Vodka / Vodka Continued 和 Tequila 共用的运行组件（DLSS / FSR / XeSS / Streamline / Agility / SDL3 / MFG-Unlocker 等），<strong>国内 OSS 直连下载 + 官方 SHA-256 校验</strong>；自动按目录所属启动器类型套用对应官方标准，<strong>请先退出游戏</strong>。</p>
               <p class="path-note" id="rt-target-info">正在检测目录…</p>
               <div class="tool-btns rt-action-row">
-                <label class="rt-opt-label" title="默认跳过体积较大的可选/实验组件（NR 神经渲染、OptiScaler 桥接、跑分工具），可按需勾选或点单项安装"><input type="checkbox" id="chk-rt-optional" /> 同时安装可选/实验组件（体积较大）</label>
-                <button class="btn btn-pink" id="btn-rt-install">一键安装 / 修复此目录</button>
-                <button class="btn btn-dark" id="btn-rt-install-all">一键安装到全部已检测启动器</button>
+                <button class="btn btn-pink" id="btn-rt-install">一键安装 / 修复运行库</button>
+                <label class="rt-opt-label" title="默认跳过体积较大的可选/实验组件（NR 神经渲染、OptiScaler 桥接、跑分工具），可按需勾选或展开明细点单项安装"><input type="checkbox" id="chk-rt-optional" /> 同时安装可选/实验组件（体积较大）</label>
               </div>
-              <p class="desc" id="rt-summary">状态读取中…</p>
-              <div class="tq-rt-list" id="rt-list"></div>
+              <button type="button" class="rt-collapse-bar" id="btn-rt-toggle">
+                <span id="rt-summary">组件状态读取中…</span>
+                <span class="rt-toggle-hint" id="rt-toggle-hint">展开明细 ▾</span>
+              </button>
+              <div class="tq-rt-list hidden" id="rt-list"></div>
+              <div class="rt-cache-bar">
+                <span class="path-note">下载缓存位置：安装目录\.mod-pack-cache\（解压后直接写入 dlss / mfg 等运行库目录）</span>
+                <button class="btn btn-dark btn-sm" id="btn-rt-open-cache">打开缓存目录</button>
+              </div>
             </section>
 
             <section class="card tool-card">
@@ -137,14 +135,9 @@
                 <h3>Tequila F10 中文汉化</h3>
                 <span class="badge" id="st-tq-mode">读取中…</span>
               </div>
-              <div class="tq-path-row">
-                <label class="lbl">Tequila 目录</label>
-                <input id="input-tq-path" class="input" placeholder="留空自动定位 Tequila 目录（含 tequila.exe 的文件夹）" />
-                <button class="btn btn-dark btn-sm" id="btn-tq-browse">浏览…</button>
-                <button class="btn btn-dark btn-sm" id="btn-tq-refresh">刷新</button>
-              </div>
+              <p class="desc">把 Tequila 的 F10 菜单翻译成中文，原版 <code>tequila.exe</code> 不动；词典支持 <code>f10_zh.tsv</code> 2 秒热补词。</p>
               <p class="path-note" id="tq-core-info">当前核心：…</p>
-              <p class="desc zh-tip">原版 <code>tequila.exe</code> 不动，词典支持 <code>f10_zh.tsv</code> 2 秒热补词；切换前请先退出游戏。</p>
+              <p class="desc zh-tip">使用上方「安装目录」（非 Tequila 目录时自动定位已配置的 Tequila）；切换前请先退出游戏。</p>
               <div class="tool-btns">
                 <button class="btn btn-pink" id="btn-tq-zh-on">开启 / 更新中文 F10</button>
                 <button class="btn btn-dark" id="btn-tq-zh-off">切回原版</button>
@@ -237,7 +230,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.17</span>
+          <span class="ver-badge" id="ver-badge">v0.3.18</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text" id="status-text">就绪</span>

@@ -395,7 +395,7 @@ pub async fn runtime_install(
             list.into_iter().map(|(p, _, _)| p).collect()
         } else {
             let Some(d) = resolve_target_dir(&target, &fallback_target) else {
-                return Err("未找到有效启动器目录（目录内需含 tequila.exe、vodka-continued.exe 或 vodka.exe）".to_string());
+                return Err("模组管理「安装目录」不是有效的启动器目录（目录内需含 tequila.exe、vodka-continued.exe 或 vodka.exe）".to_string());
             };
             vec![d]
         };
@@ -408,7 +408,7 @@ pub async fn runtime_install(
 
         for dir in dirs {
             let (kind, label) = detect_kind(&dir).unwrap_or(("tequila", "启动器"));
-            emit_log(&app, format!("========== 运行环境安装：{label}（{}） ==========", dir.display()));
+            emit_log(&app, format!("========== 运行库安装：{label}（{}） ==========", dir.display()));
             let pkgs = profile_packages(kind);
             let to_do: Vec<&Value> = pkgs
                 .iter()
@@ -451,7 +451,7 @@ pub async fn runtime_install(
             dir_summaries.push(format!("{label}（{}）：成功 {ok_n} 项，失败 {fail_n} 项", dir.display()));
         }
 
-        let summary = format!("运行环境安装完成（共 {ok_total} 项写入成功，{fail_total} 项失败）：{}", dir_summaries.join("；"));
+        let summary = format!("运行库安装完成（共 {ok_total} 项写入成功，{fail_total} 项失败）：{}", dir_summaries.join("；"));
         if fail_total == 0 {
             Ok(summary)
         } else {
