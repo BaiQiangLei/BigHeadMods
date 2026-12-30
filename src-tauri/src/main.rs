@@ -27,9 +27,78 @@ use tokio::task::JoinSet;
 pub(crate) struct Shared {
     pub(crate) cfg: Mutex<AppConfig>,
     pub(crate) manifest: Mutex<Option<Value>>,
+    pub(crate) source_meta: Mutex<HashMap<String, Value>>,
     base_dir: Mutex<PathBuf>,
     resolved: Mutex<HashMap<String, Value>>,
     busy: AtomicBool,
+}
+
+fn main_source_label(src: &str) -> String {
+    if src == config::DEFAULT_MANIFEST_URL || src.contains("bighead-mods") {
+        "BigHead官方源".to_string()
+    } else {
+        "主清单源".to_string()
+    }
+}
+
+fn extract_mods_from_json(v: &Value) -> Option<Vec<Value>> {
+    if let Some(arr) = v.get("mods").and_then(|m| m.as_array()) {
+        return Some(arr.clone());
+    }
+    if let Some(arr) = v.as_array() {
+        if arr.iter().all(|m| m.get("id").and_then(|x| x.as_str()).is_some()) {
+            return Some(arr.clone());
+        }
+    }
+    None
+}
+
+fn source_url_label(url: &str) -> String {
+    let t = url.trim();
+    if let Some(rest) = t.strip_prefix("https://").or_else(|| t.strip_prefix("http://")) {
+        let host = rest.split('/').next().unwrap_or(rest);
+        return host.to_string();
+    }
+    Path::new(t)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "自定义来源".to_string())
+}
+
+fn sources_view(state: &Shared) -> Value {
+    let cfg = state.cfg.lock().unwrap();
+    let meta = state.source_meta.lock().unwrap();
+    let main_url = if cfg.manifest_src.trim().is_empty() {
+        config::default_manifest_source()
+    } else {
+        cfg.manifest_src.clone()
+    };
+    let mm = meta.get("main").cloned().unwrap_or_else(|| json!({}));
+    let mut arr = vec![json!({
+        "id": "main",
+        "name": main_source_label(&main_url),
+        "url": main_url,
+        "isMain": true,
+        "enabled": true,
+        "modCount": mm.get("modCount").cloned().unwrap_or(Value::Null),
+        "lastTs": mm.get("lastTs").cloned().unwrap_or(json!(0)),
+        "error": mm.get("error").cloned().unwrap_or(Value::Null),
+    })];
+    for cs in &cfg.custom_sources {
+        let cm = meta.get(&cs.id).cloned().unwrap_or_else(|| json!({}));
+        arr.push(json!({
+            "id": cs.id,
+            "name": if cs.name.trim().is_empty() { source_url_label(&cs.url) } else { cs.name.clone() },
+            "url": cs.url,
+            "isMain": false,
+            "enabled": cs.enabled,
+            "modCount": cm.get("modCount").cloned().unwrap_or(Value::Null),
+            "lastTs": cm.get("lastTs").cloned().unwrap_or(json!(0)),
+            "error": cm.get("error").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    Value::Array(arr)
 }
 
 #[tauri::command]
@@ -63,6 +132,7 @@ fn save_settings(state: State<'_, Arc<Shared>>, target: String, proxy: String, m
 
 #[tauri::command]
 async fn load_manifest(
+    app: AppHandle,
     state: State<'_, Arc<Shared>>,
     src: String,
     proxy: String,
@@ -76,6 +146,8 @@ async fn load_manifest(
     let text = fetch_text(&client, &effective_src).await?;
     let mut manifest: Value =
         serde_json::from_str(&text).map_err(|e| format!("清单 JSON 解析失败: {e}"))?;
+    let main_arr = extract_mods_from_json(&manifest)
+        .ok_or_else(|| "清单格式不正确：缺少 mods 模组数组".to_string())?;
 
     let base_dir: PathBuf = if effective_src.starts_with("http://") || effective_src.starts_with("https://") {
         std::env::current_exe()
@@ -90,7 +162,72 @@ async fn load_manifest(
             .unwrap_or_else(|| PathBuf::from("."))
     };
 
-    let ordered = engine::order_mods(manifest.get("mods").unwrap_or(&Value::Null));
+    let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut combined: Vec<Value> = Vec::new();
+    let main_label = main_source_label(&effective_src);
+    for mut m in main_arr {
+        let id = v_str(&m, "id").to_string();
+        seen_ids.insert(id);
+        if let Some(o) = m.as_object_mut() {
+            o.insert("source_name".into(), Value::String(main_label.clone()));
+        }
+        combined.push(m);
+    }
+    state.source_meta.lock().unwrap().insert("main".to_string(), json!({
+        "modCount": seen_ids.len(),
+        "lastTs": now_secs(),
+        "error": Value::Null,
+    }));
+
+    let custom_sources = state.cfg.lock().unwrap().custom_sources.clone();
+    for cs in custom_sources {
+        if !cs.enabled || cs.url.trim().is_empty() {
+            continue;
+        }
+        let label = if cs.name.trim().is_empty() { source_url_label(&cs.url) } else { cs.name.trim().to_string() };
+        match fetch_text(&client, cs.url.trim()).await {
+            Ok(ct) => match serde_json::from_str::<Value>(&ct).ok().and_then(|v| extract_mods_from_json(&v)) {
+                Some(arr) => {
+                    let cnt = arr.len();
+                    for mut m in arr {
+                        let id = v_str(&m, "id").to_string();
+                        if id.is_empty() || seen_ids.contains(&id) {
+                            continue;
+                        }
+                        seen_ids.insert(id);
+                        if let Some(o) = m.as_object_mut() {
+                            o.insert("source_name".into(), Value::String(label.clone()));
+                        }
+                        combined.push(m);
+                    }
+                    state.source_meta.lock().unwrap().insert(cs.id.clone(), json!({
+                        "modCount": cnt,
+                        "lastTs": now_secs(),
+                        "error": Value::Null,
+                    }));
+                    let _ = app.emit("bhm-event", json!({"kind": "log", "message": format!("[来源] 「{label}」读取成功，包含 {cnt} 个模组")}));
+                }
+                None => {
+                    state.source_meta.lock().unwrap().insert(cs.id.clone(), json!({
+                        "modCount": Value::Null,
+                        "lastTs": now_secs(),
+                        "error": "JSON 格式不正确：缺少 mods 数组",
+                    }));
+                    let _ = app.emit("bhm-event", json!({"kind": "log", "message": format!("[来源] 「{label}」格式不正确：缺少 mods 数组")}));
+                }
+            },
+            Err(e) => {
+                state.source_meta.lock().unwrap().insert(cs.id.clone(), json!({
+                    "modCount": Value::Null,
+                    "lastTs": now_secs(),
+                    "error": e.clone(),
+                }));
+                let _ = app.emit("bhm-event", json!({"kind": "log", "message": format!("[来源] 「{label}」读取失败: {e}")}));
+            }
+        }
+    }
+
+    let ordered = engine::order_mods(&Value::Array(combined));
     if let Some(obj) = manifest.as_object_mut() {
         obj.insert("mods".into(), Value::Array(ordered.clone()));
     }
@@ -102,6 +239,82 @@ async fn load_manifest(
         "baseDir": base_dir.to_string_lossy(),
         "src": effective_src,
     }))
+}
+
+#[tauri::command]
+fn sources_get(state: State<'_, Arc<Shared>>) -> Value {
+    sources_view(&state)
+}
+
+#[tauri::command]
+fn sources_add(state: State<'_, Arc<Shared>>, url: String, name: String) -> Result<Value, String> {
+    let u = url.trim().trim_matches('"').to_string();
+    if u.is_empty() {
+        return Err("来源 URL 不能为空".to_string());
+    }
+    let mut cfg = state.cfg.lock().unwrap();
+    if cfg.custom_sources.iter().any(|s| s.url.eq_ignore_ascii_case(&u)) {
+        return Err("该来源 URL 已存在于列表中".to_string());
+    }
+    let id = format!("cs-{:x}{:x}", now_secs(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0));
+    cfg.custom_sources.push(config::CustomSource {
+        id,
+        url: u,
+        name: name.trim().to_string(),
+        enabled: true,
+    });
+    save_config(&cfg)?;
+    drop(cfg);
+    Ok(sources_view(&state))
+}
+
+#[tauri::command]
+fn sources_edit(state: State<'_, Arc<Shared>>, id: String, url: String, name: String) -> Result<Value, String> {
+    let u = url.trim().trim_matches('"').to_string();
+    if u.is_empty() {
+        return Err("来源 URL 不能为空".to_string());
+    }
+    let mut cfg = state.cfg.lock().unwrap();
+    let target = cfg.custom_sources.iter_mut().find(|s| s.id == id).ok_or("来源不存在（默认源请在上方清单地址修改）")?;
+    target.url = u;
+    target.name = name.trim().to_string();
+    save_config(&cfg)?;
+    drop(cfg);
+    Ok(sources_view(&state))
+}
+
+#[tauri::command]
+fn sources_set_enabled(state: State<'_, Arc<Shared>>, id: String, enabled: bool) -> Result<Value, String> {
+    let mut cfg = state.cfg.lock().unwrap();
+    if let Some(s) = cfg.custom_sources.iter_mut().find(|s| s.id == id) {
+        s.enabled = enabled;
+        save_config(&cfg)?;
+    }
+    drop(cfg);
+    Ok(sources_view(&state))
+}
+
+#[tauri::command]
+fn sources_remove(state: State<'_, Arc<Shared>>, id: String) -> Result<Value, String> {
+    let mut cfg = state.cfg.lock().unwrap();
+    cfg.custom_sources.retain(|s| s.id != id);
+    save_config(&cfg)?;
+    drop(cfg);
+    state.source_meta.lock().unwrap().remove(&id);
+    Ok(sources_view(&state))
+}
+
+#[tauri::command]
+async fn source_test(proxy: String, url: String) -> Result<Value, String> {
+    let u = url.trim().trim_matches('"').to_string();
+    if u.is_empty() {
+        return Err("请先填写来源 URL".to_string());
+    }
+    let client = async_client(&proxy)?;
+    let text = fetch_text(&client, &u).await.map_err(|e| format!("读取来源失败: {e}"))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("JSON 解析失败: {e}"))?;
+    let mods = extract_mods_from_json(&v).ok_or_else(|| "JSON 格式不正确：缺少 mods 模组数组（支持 {\"mods\":[...]} 或模组对象数组）".to_string())?;
+    Ok(json!({ "ok": true, "modCount": mods.len() }))
 }
 
 #[tauri::command]
@@ -426,6 +639,7 @@ fn main() {
         .manage(Arc::new(Shared {
             cfg: Mutex::new(load_config()),
             manifest: Mutex::new(None),
+            source_meta: Mutex::new(HashMap::new()),
             base_dir: Mutex::new(PathBuf::from(".")),
             resolved: Mutex::new(HashMap::new()),
             busy: AtomicBool::new(false),
@@ -437,6 +651,12 @@ fn main() {
             get_settings,
             save_settings,
             load_manifest,
+            sources_get,
+            sources_add,
+            sources_edit,
+            sources_set_enabled,
+            sources_remove,
+            source_test,
             scan_local,
             query_online,
             pick_folder,

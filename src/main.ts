@@ -18,6 +18,11 @@ interface ModDef {
   release_api?: string;
   url?: string;
   path?: string;
+  type?: string;
+  source_name?: string;
+  category?: string;
+  cover?: string;
+  installer_note?: string;
 }
 
 interface SettingsDto {
@@ -199,12 +204,74 @@ function rowDisplay(m: ModDef) {
   return { ...m, ...st, checked: Boolean(checkedMap[m.id]) };
 }
 
-function visibleRows() {
-  return modDefs.map(rowDisplay).filter((r) => {
-    if (currentFilter === "已勾选") return r.checked;
-    if (currentFilter === "可更新") return r.text === "可更新";
-    return true;
-  });
+let searchQuery = "";
+let activeSource = "";
+let activeCategory = "";
+let sortBy = "default";
+let modViewMode: "grid" | "list" = (() => {
+  try { return localStorage.getItem("bhm.modViewMode") === "list" ? "list" : "grid"; } catch { return "grid"; }
+})();
+let detailModId = "";
+let editingSourceId = "";
+let pendingUninstallIds: string[] = [];
+
+const MOD_CATEGORY_MAP: Record<string, string> = {
+  vise: "运行与前置",
+  modmee: "角色外观",
+  "modmee-zh-cn": "角色外观",
+  "visf-port": "互动框架",
+  allgarages99: "房产与车库",
+  homestead: "房产与车库",
+  vicegarage: "房产与车库",
+  extendedshops: "商业与扩展",
+  x3gps: "地图与手机",
+  "phone-kit": "地图与手机",
+  supergta: "超能力与战斗",
+  ironman: "超能力与战斗",
+  "gore-unified-vi": "超能力与战斗",
+  "vi-emotes": "动作与表情",
+  "real-car-logos": "载具与操控",
+  truekeys: "载具与操控",
+};
+
+function categoryOf(m: ModDef) {
+  return (m.category && m.category.trim()) || MOD_CATEGORY_MAP[m.id] || "其它模组";
+}
+
+function modThemeIdx(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h % 6;
+}
+
+const MOD_BADGE_MAP: Record<string, string> = {
+  vise: "VISE",
+  modmee: "MODMEE",
+  "modmee-zh-cn": "汉化",
+  "visf-port": "VISF",
+  allgarages99: "车库",
+  extendedshops: "商店",
+  homestead: "房产",
+  x3gps: "GPS",
+  "phone-kit": "手机",
+  supergta: "超能力",
+  vicegarage: "停车",
+  "vi-emotes": "舞蹈",
+  "real-car-logos": "车标",
+  ironman: "钢铁侠",
+  truekeys: "键鼠",
+  "gore-unified-vi": "断肢",
+};
+
+function modWatermark(m: ModDef) {
+  if (MOD_BADGE_MAP[m.id]) return MOD_BADGE_MAP[m.id];
+  const firstAscii = (m.name || "").match(/[A-Za-z][A-Za-z0-9]{1,6}/);
+  if (firstAscii) return firstAscii[0].toUpperCase();
+  return m.id.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6) || "MOD";
+}
+
+function modSourceLabel(m: ModDef) {
+  return (m.source_name && m.source_name.trim()) || "BigHead官方源";
 }
 
 function escapeHtml(s: string): string {
@@ -227,34 +294,131 @@ function renderHead() {
   document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 2 ? "head-desc" : ""}">${c}</div>`).join("");
 }
 
+function visibleRows() {
+  const q = searchQuery.trim().toLowerCase();
+  const list = modDefs.map(rowDisplay).filter((r) => {
+    if (currentFilter === "已勾选" && !r.checked) return false;
+    if (currentFilter === "可更新" && r.text !== "可更新") return false;
+    if (currentFilter === "已安装" && r.loc === "未安装") return false;
+    if (activeSource && modSourceLabel(r) !== activeSource) return false;
+    if (activeCategory && categoryOf(r) !== activeCategory) return false;
+    if (q) {
+      const hay = `${r.name || ""} ${r.id} ${r.desc || ""} ${categoryOf(r)} ${modSourceLabel(r)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (sortBy === "name") list.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, "zh-CN"));
+  else if (sortBy === "installed") list.sort((a, b) => Number(b.loc !== "未安装") - Number(a.loc !== "未安装"));
+  else if (sortBy === "update") list.sort((a, b) => Number(b.text === "可更新") - Number(a.text === "可更新"));
+  return list;
+}
+
+function syncCategoryOptions() {
+  const sel = document.getElementById("select-mod-cat") as HTMLSelectElement | null;
+  if (!sel) return;
+  const cats: string[] = [];
+  for (const m of modDefs) {
+    const c = categoryOf(m);
+    if (!cats.includes(c)) cats.push(c);
+  }
+  const cur = activeCategory;
+  sel.innerHTML = `<option value="">所有分类</option>` + cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+  sel.value = cats.includes(cur) ? cur : "";
+  if (sel.value !== cur) activeCategory = "";
+}
+
+function renderSourcePills() {
+  const box = document.getElementById("source-pills");
+  if (!box) return;
+  const names: string[] = [];
+  for (const m of modDefs) {
+    const n = modSourceLabel(m);
+    if (!names.includes(n)) names.push(n);
+  }
+  if (activeSource && !names.includes(activeSource)) names.push(activeSource);
+  box.innerHTML = `<button type="button" class="source-pill ${!activeSource ? "active" : ""}" data-source="">所有来源</button>` +
+    names.map((n) => `<button type="button" class="source-pill ${activeSource === n ? "active" : ""}" data-source="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join("");
+}
+
+function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
+  const grid = document.getElementById("mod-grid")!;
+  if (list.length === 0) {
+    grid.innerHTML = `<div class="empty-grid">${modDefs.length === 0 ? "正在加载模组清单…" : "当前筛选条件下没有匹配的 Mod，试试清空搜索或切换来源/分类。"}</div>`;
+    return;
+  }
+  grid.innerHTML = list.map((r) => {
+    const m = r as ModDef & typeof r;
+    const theme = modThemeIdx(r.id);
+    const srcLabel = modSourceLabel(m);
+    const cat = categoryOf(m);
+    const desc = (r.desc || "").trim() || "暂无介绍";
+    const btnLabel = r.text === "可更新" ? "更新" : r.loc === "未安装" ? "安装" : "重装";
+    const btnCls = r.text === "可更新" ? "btn-pink" : "btn-dark";
+    const coverImg = m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" onerror="this.remove()" alt="" />` : "";
+    return `<div class="mod-card ${r.checked ? "selected" : ""}" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
+      <div class="mod-cover cover-${theme}">
+        ${coverImg}
+        <span class="cover-watermark">${escapeHtml(modWatermark(m))}</span>
+        <span class="cover-cat">${escapeHtml(cat)}</span>
+        <span class="card-status-pill ${r.cls}">${escapeHtml(r.text)}</span>
+        <span class="card-check-wrap" data-card-check="${escapeHtml(r.id)}" title="勾选用于底部批量安装"><span class="checkbox ${r.checked ? "checked" : ""}"></span></span>
+      </div>
+      <div class="mod-card-body">
+        <div class="mod-card-title" title="${escapeHtml(r.name || r.id)}">${escapeHtml(r.name || r.id)}${overrides[r.id] ? " ✓" : ""}</div>
+        <div class="mod-card-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
+        <div class="mod-card-tags"><span class="tag-pill">${escapeHtml(srcLabel)}</span><span class="tag-pill">${escapeHtml(cat)}</span></div>
+        <div class="mod-card-foot">
+          <div class="card-ver-info">
+            <span>本地 ${escapeHtml(r.loc)}</span>
+            <span class="card-ver-sub ${r.cls}">${r.text === "未安装" ? escapeHtml(r.onl) : escapeHtml(r.text)}</span>
+          </div>
+          <button type="button" class="btn ${btnCls} card-install-btn" data-card-install="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>${btnLabel}</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
 function renderRows() {
   saveCheckedMap();
   updateInstallBtn();
+  renderSourcePills();
   const body = document.getElementById("list-body")!;
   const scrollTop = body.scrollTop;
   const list = visibleRows();
   if (list.length === 0) {
     body.innerHTML = `<div class="empty-tip">${modDefs.length === 0 ? "正在加载清单…" : "当前筛选下没有 Mod"}</div>`;
-    return;
+  } else {
+    body.innerHTML = list
+      .map((r) => {
+        const cls = ["mod-row", r.checked ? "selected" : ""].filter(Boolean).join(" ");
+        const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
+        const desc = (r.desc || "").trim() || "—";
+        return `<div class="${cls}" data-id="${r.id}">
+          <div><span class="checkbox ${r.checked ? "checked" : ""}" data-check="${r.id}"></span></div>
+          <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
+          <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
+          <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
+          <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
+          <div>${escapeHtml(r.src)}</div>
+          <div class="cell-status ${r.cls}">${r.text}</div>
+          <div class="cell-action"><button type="button" class="row-view-btn" data-view="${escapeHtml(r.id)}" title="在浏览器打开该 Mod 对应的项目地址">查看项目</button></div>
+        </div>`;
+      })
+      .join("");
+    body.scrollTop = scrollTop;
   }
-  body.innerHTML = list
-    .map((r) => {
-      const cls = ["mod-row", r.checked ? "selected" : ""].filter(Boolean).join(" ");
-      const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
-      const desc = (r.desc || "").trim() || "—";
-      return `<div class="${cls}" data-id="${r.id}">
-        <div><span class="checkbox ${r.checked ? "checked" : ""}" data-check="${r.id}"></span></div>
-        <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
-        <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
-        <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
-        <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
-        <div>${escapeHtml(r.src)}</div>
-        <div class="cell-status ${r.cls}">${r.text}</div>
-        <div class="cell-action"><button type="button" class="row-view-btn" data-view="${escapeHtml(r.id)}" title="在浏览器打开该 Mod 对应的项目地址">查看项目</button></div>
-      </div>`;
-    })
-    .join("");
-  body.scrollTop = scrollTop;
+  renderGrid(list);
+  const gridEl = document.getElementById("mod-grid")!;
+  const listWrap = document.getElementById("list-wrap")!;
+  gridEl.classList.toggle("hidden", modViewMode !== "grid");
+  listWrap.classList.toggle("hidden", modViewMode !== "list");
+  const vmBtn = document.getElementById("btn-view-mode") as HTMLButtonElement | null;
+  if (vmBtn) vmBtn.textContent = modViewMode === "grid" ? "列表视图" : "卡片视图";
+  if (detailModId && !document.getElementById("drawer-detail")!.classList.contains("hidden")) {
+    fillDetailDrawer(detailModId);
+  }
 }
 
 const logLines: string[] = [];
@@ -368,6 +532,7 @@ async function loadAll() {
         onlineVersions[m.id] = m.version ?? "—";
       }
     }
+    syncCategoryOptions();
     renderRows();
     setStatus(`清单已加载，共 ${modDefs.length} 项`);
     void checkAppUpdate(true);
@@ -380,14 +545,17 @@ async function loadAll() {
 }
 
 async function startInstall() {
+  await startInstallForIds(checkedIds(), "没有勾选任何 Mod，请先勾选要安装的项");
+}
+
+async function startInstallForIds(ids: string[], emptyTip = "没有可安装的 Mod") {
   if (busy) {
     setStatus("已有安装任务正在执行，请稍候…");
     return;
   }
   const { target, proxy } = inputVals();
-  const ids = checkedIds();
   if (ids.length === 0) {
-    setStatus("没有勾选任何 Mod，请先点击列表勾选要安装的项");
+    setStatus(emptyTip);
     return;
   }
   if (!target) {
@@ -412,6 +580,7 @@ async function startInstall() {
 function setBusy(b: boolean) {
   busy = b;
   updateInstallBtn();
+  renderRows();
 }
 
 let appUpdate: { current: string; latest: string; available: boolean; notes: string } | null = null;
@@ -1024,6 +1193,7 @@ function setupUiEvents() {
       setStatus("请先勾选要卸载的 Mod，再点「卸载勾选…」");
       return;
     }
+    pendingUninstallIds = ids;
     const names = ids.map((id) => modDefs.find((m) => m.id === id)?.name || id);
     const preview = names.slice(0, 8).join("、") + (names.length > 8 ? ` 等 ${names.length} 项` : `（共 ${names.length} 项）`);
     document.getElementById("uninstall-modal-text")!.textContent = `即将卸载 ${preview}。`;
@@ -1033,7 +1203,8 @@ function setupUiEvents() {
   document.getElementById("btn-uninstall-confirm")!.addEventListener("click", async () => {
     uninstallModal.classList.add("hidden");
     if (busy) return;
-    const ids = checkedIds();
+    const ids = pendingUninstallIds.length > 0 ? pendingUninstallIds : checkedIds();
+    pendingUninstallIds = [];
     if (ids.length === 0) {
       setStatus("没有勾选要卸载的 Mod");
       return;
@@ -1133,6 +1304,308 @@ async function setupBackendListeners() {
   });
 }
 
+interface SourceItemDto {
+  id: string;
+  name: string;
+  url: string;
+  isMain: boolean;
+  enabled: boolean;
+  modCount?: number | null;
+  lastTs?: number;
+  error?: string | null;
+}
+
+let sourcesCache: SourceItemDto[] = [];
+
+function closeAllDrawers() {
+  document.getElementById("drawer-mask")!.classList.add("hidden");
+  document.getElementById("drawer-detail")!.classList.add("hidden");
+  document.getElementById("drawer-sources")!.classList.add("hidden");
+}
+
+function openDrawerOnly(drawerId: string) {
+  document.getElementById("drawer-detail")!.classList.toggle("hidden", drawerId !== "drawer-detail");
+  document.getElementById("drawer-sources")!.classList.toggle("hidden", drawerId !== "drawer-sources");
+  document.getElementById("drawer-mask")!.classList.remove("hidden");
+}
+
+function fillDetailDrawer(id: string) {
+  const m = modDefs.find((x) => x.id === id);
+  if (!m) { closeAllDrawers(); return; }
+  const r = rowDisplay(m);
+  const cat = categoryOf(m);
+  const srcLabel = modSourceLabel(m);
+  document.getElementById("dd-title")!.textContent = m.name || m.id;
+  const cover = document.getElementById("dd-cover")!;
+  cover.className = `dd-cover cover-${modThemeIdx(m.id)}`;
+  const wm = escapeHtml(modWatermark(m));
+  cover.innerHTML =
+    (m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" onerror="this.remove()" alt="" style="z-index:2" />` : "") +
+    `<span class="dd-cover-tag" id="dd-cover-tag">${escapeHtml(cat)}</span><span class="dd-cover-watermark" id="dd-cover-watermark" style="position:relative;z-index:1">${wm}</span>`;
+  document.getElementById("dd-cat")!.textContent = cat;
+  document.getElementById("dd-status")!.textContent = r.text;
+  document.getElementById("dd-type")!.textContent = m.type === "installer" ? "安装程序" : "ZIP 压缩包";
+  document.getElementById("dd-loc")!.textContent = r.loc;
+  document.getElementById("dd-onl")!.textContent = r.onl;
+  document.getElementById("dd-source")!.textContent = srcLabel;
+  document.getElementById("dd-desc")!.textContent = (m.desc || "暂无介绍").trim();
+
+  const extra: string[] = [];
+  if (m.requires && m.requires.length > 0) {
+    const reqNames = m.requires.map((rid) => modDefs.find((x) => x.id === rid)?.name || rid);
+    extra.push(`前置依赖：${escapeHtml(reqNames.join("、"))}`);
+  }
+  if (overrides[m.id]) extra.push(`本地包覆盖：${escapeHtml(overrides[m.id])}`);
+  if (m.installer_note) extra.push(`安装说明：${escapeHtml(m.installer_note)}`);
+  extra.push(`目标安装目录：${escapeHtml(inputVals().target || "未设置")}`);
+  document.getElementById("dd-extra")!.innerHTML = extra.map((s) => `<div>${s}</div>`).join("");
+
+  const installBtn = document.getElementById("btn-dd-install") as HTMLButtonElement;
+  installBtn.textContent = r.text === "可更新" ? "更新此 Mod" : r.loc === "未安装" ? "安装此 Mod" : "重新安装此 Mod";
+  installBtn.disabled = busy;
+  (document.getElementById("btn-dd-check") as HTMLButtonElement).textContent = checkedMap[m.id] ? "取消勾选" : "勾选此 Mod";
+  (document.getElementById("btn-dd-uninstall") as HTMLButtonElement).disabled = r.loc === "未安装" || busy;
+  (document.getElementById("btn-dd-open-page") as HTMLButtonElement).disabled = !m.project_url;
+}
+
+function openDetailDrawer(id: string) {
+  detailModId = id;
+  fillDetailDrawer(id);
+  openDrawerOnly("drawer-detail");
+}
+
+function formatSourceTime(ts?: number) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function showSourceMsg(text: string, kind: "ok" | "err" | "info") {
+  const el = document.getElementById("src-test-msg")!;
+  el.textContent = text;
+  el.className = `src-test-msg ${kind === "ok" ? "ok" : kind === "err" ? "err" : ""}`;
+}
+
+async function refreshSourceDrawer() {
+  try {
+    const list = await invoke<SourceItemDto[]>("sources_get");
+    sourcesCache = list;
+    const box = document.getElementById("src-list")!;
+    box.innerHTML = list.map((s) => {
+      const countText = s.modCount === null || s.modCount === undefined ? "—" : String(s.modCount);
+      const btns = `<button type="button" class="btn btn-dark btn-xs" data-src-reload="${escapeHtml(s.id)}">重新读取</button>` +
+        (s.isMain ? "" : `<button type="button" class="btn btn-dark btn-xs" data-src-edit="${escapeHtml(s.id)}">编辑</button><button type="button" class="btn btn-dark btn-xs btn-danger-text" data-src-remove="${escapeHtml(s.id)}">移除</button>`);
+      return `<div class="src-item-card">
+        <div class="src-item-head">
+          <div style="min-width:0">
+            <div class="src-item-name"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.enabled ? "#f5c542" : "#6e5c8c"};margin-right:6px"></span>${escapeHtml(s.name)}${s.isMain ? "（默认源）" : ""}</div>
+            <div class="src-item-url">${escapeHtml(s.url)}</div>
+          </div>
+          <button type="button" class="src-toggle ${s.enabled ? "on" : ""}" data-src-toggle="${escapeHtml(s.id)}" ${s.isMain ? "disabled" : ""} title="${s.isMain ? "默认源始终启用" : s.enabled ? "点击停用此来源" : "点击启用此来源"}"></button>
+        </div>
+        <div class="src-item-meta">JSON 清单 · 模组：${countText} · 上次读取：${formatSourceTime(s.lastTs)}</div>
+        ${s.error ? `<div class="src-item-err">${escapeHtml(s.error)}</div>` : ""}
+        <div class="src-item-btns">${btns}</div>
+      </div>`;
+    }).join("");
+  } catch (e) {
+    appendLog(`读取来源列表失败: ${e}`);
+  }
+}
+
+function resetSourceForm() {
+  (document.getElementById("src-new-url") as HTMLInputElement).value = "";
+  (document.getElementById("src-new-name") as HTMLInputElement).value = "";
+  editingSourceId = "";
+  (document.getElementById("btn-src-add") as HTMLButtonElement).textContent = "添加来源";
+}
+
+function chooseLocalOverrideForId(id: string) {
+  const m = modDefs.find((x) => x.id === id);
+  overrideTargetId = id;
+  document.getElementById("local-modal-target")!.textContent = `为「${m?.name || id}」选择本地压缩包或文件夹`;
+  document.getElementById("local-modal")!.classList.remove("hidden");
+}
+
+function bindMarketActions() {
+  document.getElementById("btn-toggle-net")!.addEventListener("click", () => {
+    const row = document.getElementById("net-extra-row")!;
+    const hidden = row.classList.toggle("hidden");
+    (document.getElementById("btn-toggle-net") as HTMLButtonElement).textContent = hidden ? "网络/清单 ▾" : "网络/清单 ▴";
+  });
+
+  document.getElementById("input-mod-search")!.addEventListener("input", (e) => {
+    searchQuery = (e.target as HTMLInputElement).value;
+    renderRows();
+  });
+  document.getElementById("select-mod-cat")!.addEventListener("change", (e) => {
+    activeCategory = (e.target as HTMLSelectElement).value;
+    renderRows();
+  });
+  document.getElementById("select-mod-sort")!.addEventListener("change", (e) => {
+    sortBy = (e.target as HTMLSelectElement).value;
+    renderRows();
+  });
+  document.getElementById("btn-view-mode")!.addEventListener("click", () => {
+    modViewMode = modViewMode === "grid" ? "list" : "grid";
+    try { localStorage.setItem("bhm.modViewMode", modViewMode); } catch {}
+    renderRows();
+  });
+
+  document.getElementById("source-pills")!.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".source-pill");
+    if (!btn) return;
+    activeSource = btn.dataset.source || "";
+    renderRows();
+  });
+
+  document.getElementById("mod-grid")!.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement;
+    const installBtn = target.closest<HTMLButtonElement>("[data-card-install]");
+    if (installBtn) {
+      e.stopPropagation();
+      const id = installBtn.dataset.cardInstall!;
+      if (busy) return;
+      checkedMap[id] = true;
+      void startInstallForIds([id]);
+      return;
+    }
+    const checkWrap = target.closest<HTMLElement>("[data-card-check]");
+    if (checkWrap) {
+      e.stopPropagation();
+      const id = checkWrap.dataset.cardCheck!;
+      checkedMap[id] = !checkedMap[id];
+      renderRows();
+      return;
+    }
+    const card = target.closest<HTMLElement>(".mod-card");
+    if (card && card.dataset.cardId) {
+      openDetailDrawer(card.dataset.cardId);
+    }
+  });
+
+  document.getElementById("drawer-mask")!.addEventListener("click", closeAllDrawers);
+  document.getElementById("btn-dd-close")!.addEventListener("click", closeAllDrawers);
+  document.getElementById("btn-ds-close")!.addEventListener("click", closeAllDrawers);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllDrawers();
+  });
+
+  document.getElementById("btn-dd-install")!.addEventListener("click", () => {
+    const id = detailModId;
+    if (!id || busy) return;
+    checkedMap[id] = true;
+    closeAllDrawers();
+    void startInstallForIds([id]);
+  });
+  document.getElementById("btn-dd-check")!.addEventListener("click", () => {
+    if (!detailModId) return;
+    checkedMap[detailModId] = !checkedMap[detailModId];
+    renderRows();
+  });
+  document.getElementById("btn-dd-local-pkg")!.addEventListener("click", () => {
+    if (detailModId) void chooseLocalOverrideForId(detailModId);
+  });
+  document.getElementById("btn-dd-open-page")!.addEventListener("click", async () => {
+    const m = modDefs.find((x) => x.id === detailModId);
+    if (!m?.project_url) { setStatus("该模组暂无项目页面地址"); return; }
+    try { await invoke("open_url", { url: m.project_url }); } catch (e) { setStatus(String(e)); }
+  });
+  document.getElementById("btn-dd-uninstall")!.addEventListener("click", () => {
+    if (busy || !detailModId) return;
+    const m = modDefs.find((x) => x.id === detailModId);
+    pendingUninstallIds = [detailModId];
+    document.getElementById("uninstall-modal-text")!.textContent = `即将卸载「${m?.name || detailModId}」。`;
+    document.getElementById("uninstall-modal")!.classList.remove("hidden");
+    closeAllDrawers();
+  });
+
+  document.getElementById("btn-manage-sources")!.addEventListener("click", () => {
+    resetSourceForm();
+    openDrawerOnly("drawer-sources");
+    void refreshSourceDrawer();
+  });
+
+  document.getElementById("btn-src-test")!.addEventListener("click", async () => {
+    const url = (document.getElementById("src-new-url") as HTMLInputElement).value.trim();
+    showSourceMsg("正在测试来源连接…", "info");
+    try {
+      const r = await invoke<{ ok: boolean; modCount: number }>("source_test", { proxy: inputVals().proxy, url });
+      showSourceMsg(`测试通过：成功读取到 ${r.modCount} 个模组`, "ok");
+    } catch (e) {
+      showSourceMsg(`测试失败：${e}`, "err");
+    }
+  });
+
+  document.getElementById("btn-src-add")!.addEventListener("click", async () => {
+    const url = (document.getElementById("src-new-url") as HTMLInputElement).value.trim();
+    const name = (document.getElementById("src-new-name") as HTMLInputElement).value.trim();
+    try {
+      if (editingSourceId) {
+        await invoke("sources_edit", { id: editingSourceId, url, name });
+        showSourceMsg("来源已更新，正在重新加载合并模组…", "ok");
+      } else {
+        await invoke("sources_add", { url, name });
+        showSourceMsg("来源已添加，正在读取模组…", "ok");
+      }
+      resetSourceForm();
+      await loadAll();
+      await refreshSourceDrawer();
+    } catch (e) {
+      showSourceMsg(`保存来源失败：${e}`, "err");
+    }
+  });
+
+  document.getElementById("btn-src-default")!.addEventListener("click", async () => {
+    const defaultUrl = "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/manifest.json";
+    (document.getElementById("input-manifest") as HTMLInputElement).value = defaultUrl;
+    resetSourceForm();
+    await saveSettings();
+    await loadAll();
+    await refreshSourceDrawer();
+    showSourceMsg("已恢复官方默认国内 OSS 清单地址", "ok");
+  });
+
+  document.getElementById("src-list")!.addEventListener("click", async (e) => {
+    const target = e.target as HTMLElement;
+    const toggleBtn = target.closest<HTMLButtonElement>("[data-src-toggle]");
+    const reloadBtn = target.closest<HTMLButtonElement>("[data-src-reload]");
+    const editBtn = target.closest<HTMLButtonElement>("[data-src-edit]");
+    const removeBtn = target.closest<HTMLButtonElement>("[data-src-remove]");
+    try {
+      if (toggleBtn && toggleBtn.dataset.srcToggle) {
+        const s = sourcesCache.find((x) => x.id === toggleBtn.dataset.srcToggle);
+        if (!s || s.isMain) return;
+        await invoke("sources_set_enabled", { id: s.id, enabled: !s.enabled });
+        await loadAll();
+        await refreshSourceDrawer();
+      } else if (reloadBtn && reloadBtn.dataset.srcReload) {
+        await loadAll();
+        await refreshSourceDrawer();
+        showSourceMsg("已重新读取所有启用的来源", "ok");
+      } else if (editBtn && editBtn.dataset.srcEdit) {
+        const s = sourcesCache.find((x) => x.id === editBtn.dataset.srcEdit);
+        if (!s || s.isMain) return;
+        (document.getElementById("src-new-url") as HTMLInputElement).value = s.url;
+        (document.getElementById("src-new-name") as HTMLInputElement).value = s.name;
+        editingSourceId = s.id;
+        (document.getElementById("btn-src-add") as HTMLButtonElement).textContent = "保存修改";
+        showSourceMsg(`正在编辑来源「${s.name}」，改完后点上方「保存修改」`, "info");
+        document.getElementById("src-new-url")!.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (removeBtn && removeBtn.dataset.srcRemove) {
+        const id = removeBtn.dataset.srcRemove;
+        await invoke("sources_remove", { id });
+        if (editingSourceId === id) resetSourceForm();
+        await loadAll();
+        await refreshSourceDrawer();
+        showSourceMsg("来源已移除", "ok");
+      }
+    } catch (err) {
+      showSourceMsg(`操作来源失败：${err}`, "err");
+    }
+  });
+}
+
 async function init() {
   const logoImg = document.getElementById("brand-logo") as HTMLImageElement;
   logoImg.src = logoUrl;
@@ -1143,6 +1616,7 @@ async function init() {
   setupUiEvents();
   bindUtilityActions();
   bindLogPageActions();
+  bindMarketActions();
   await setupBackendListeners();
 
   try {

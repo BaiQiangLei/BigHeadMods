@@ -11,6 +11,20 @@ pub const JSDELIVR_MANIFEST_URL: &str =
 pub const STATE_FILE: &str = ".mod-pack-state.json";
 pub const CACHE_TTL_SECS: u64 = 15 * 60;
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CustomSource {
+    pub id: String,
+    pub url: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_true_bool")]
+    pub enabled: bool,
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
@@ -21,6 +35,8 @@ pub struct AppConfig {
     pub manifest_src: String,
     #[serde(default)]
     pub overrides: HashMap<String, String>,
+    #[serde(default)]
+    pub custom_sources: Vec<CustomSource>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

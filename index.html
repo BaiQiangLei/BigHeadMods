@@ -32,8 +32,8 @@
       </header>
 
       <main id="view-mods" class="view">
-        <section class="card path-card">
-          <div class="row">
+        <section class="mp-strip">
+          <div class="mp-path-row">
             <label class="lbl">安装目录</label>
             <div class="combo" id="target-combo">
               <input id="input-target" class="input" autocomplete="off" placeholder="选择或输入启动器所在目录（每次启动自动扫描）" />
@@ -41,33 +41,57 @@
               <div class="combo-menu hidden" id="target-menu"></div>
             </div>
             <button class="btn btn-dark btn-sm" id="btn-rescan-target" title="重新扫描电脑上的运行器目录">扫描</button>
-            <button class="btn btn-dark" id="btn-browse">浏览…</button>
+            <button class="btn btn-dark btn-sm" id="btn-browse">浏览…</button>
+            <button class="btn btn-dark btn-sm" id="btn-toggle-net" title="展开代理与主清单地址设置">网络/清单 ▾</button>
           </div>
-          <div class="row">
+          <div class="mp-net-row hidden" id="net-extra-row">
             <label class="lbl" title="代理可只填端口号（如 3067 或 7890，自动按本机 SOCKS5 处理），也可填完整地址">代理(可选)</label>
             <input id="input-proxy" class="input proxy" title="直接填端口号即可（例如 3067、7890），也可填 socks5:// 或 http:// 完整地址" placeholder="只填端口即可，如 3067 或 7890（也可填完整代理地址）" />
             <label class="lbl sub-lbl">清单地址</label>
             <input id="input-manifest" class="input" placeholder="留空用默认官方清单，可填 OSS 直链或本地 json" />
-            <button class="btn btn-pink" id="btn-refresh-ver">刷新版本</button>
+            <button class="btn btn-pink btn-sm" id="btn-refresh-ver">刷新版本</button>
           </div>
         </section>
 
-        <section class="filter-bar">
-          <div class="filters" id="filters">
-            <button class="filter-btn active" data-filter="全部">全部</button>
-            <button class="filter-btn" data-filter="已勾选">已勾选</button>
-            <button class="filter-btn" data-filter="可更新">可更新</button>
+        <section class="market-bar">
+          <div class="market-row-main">
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+              <input id="input-mod-search" class="market-search-input" autocomplete="off" placeholder="搜索模组（名称 / 介绍 / 按键）" />
+            </div>
+            <div class="seg-tabs" id="filters">
+              <button class="seg-btn filter-btn active" data-filter="全部">浏览</button>
+              <button class="seg-btn filter-btn" data-filter="已安装">已安装</button>
+              <button class="seg-btn filter-btn" data-filter="可更新">版本更新</button>
+            </div>
+            <div class="market-right-btns">
+              <button class="btn btn-dark btn-sm" id="btn-manage-sources">管理来源</button>
+              <button class="btn btn-dark btn-sm" id="btn-view-mode" title="在卡片视图和表格视图之间切换">列表视图</button>
+              <button class="btn btn-dark btn-sm" id="btn-refresh-list" title="重新读取模组清单">刷新清单</button>
+            </div>
           </div>
-          <button class="btn btn-dark btn-sm" id="btn-refresh-list">刷新清单</button>
+          <div class="market-row-sub">
+            <div class="source-pills" id="source-pills"></div>
+            <div class="market-selects">
+              <select id="select-mod-cat" class="input market-select"><option value="">所有分类</option></select>
+              <select id="select-mod-sort" class="input market-select">
+                <option value="default">默认顺序</option>
+                <option value="name">名称 A-Z</option>
+                <option value="installed">已安装优先</option>
+                <option value="update">可更新优先</option>
+              </select>
+            </div>
+          </div>
         </section>
 
-        <section class="toolbar">
+        <section class="batch-strip">
           <div class="tool-left">
-            <button class="btn btn-pill" id="btn-check-all">全选</button>
-            <button class="btn btn-pill" id="btn-uncheck-all">全不选</button>
-            <button class="btn btn-pill" id="btn-local-pkg">指定本地包…</button>
-            <button class="btn btn-pill" id="btn-clear-override">清除覆盖</button>
-            <button class="btn btn-pill btn-danger-pill" id="btn-uninstall" title="卸载当前勾选的 Mod（需先退出游戏）">卸载勾选…</button>
+            <button class="btn btn-dark btn-xs" id="btn-check-all">全选</button>
+            <button class="btn btn-dark btn-xs" id="btn-uncheck-all">全不选</button>
+            <button class="filter-chip filter-btn" data-filter="已勾选">已勾选筛选</button>
+            <button class="btn btn-dark btn-xs" id="btn-local-pkg">指定本地包…</button>
+            <button class="btn btn-dark btn-xs" id="btn-clear-override">清除覆盖</button>
+            <button class="btn btn-dark btn-xs btn-danger-text" id="btn-uninstall" title="卸载当前勾选的 Mod（需先退出游戏）">卸载勾选…</button>
           </div>
           <label class="switch-label">
             <span class="switch" id="switch-force"><span class="knob"></span></span>
@@ -75,7 +99,8 @@
           </label>
         </section>
 
-        <section class="list-wrap" id="list-wrap">
+        <div id="mod-grid" class="mod-grid"></div>
+        <section class="list-wrap hidden" id="list-wrap">
           <div class="list-head" id="list-head"></div>
           <div class="list-body" id="list-body"></div>
         </section>
@@ -243,7 +268,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.19</span>
+          <span class="ver-badge" id="ver-badge">v0.4.0</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -276,6 +301,76 @@
           </div>
         </div>
       </div>
+
+      <div class="drawer-mask hidden" id="drawer-mask"></div>
+
+      <aside class="side-drawer hidden" id="drawer-detail">
+        <div class="drawer-head">
+          <h2 id="dd-title">Mod 详情</h2>
+          <button type="button" class="drawer-close" id="btn-dd-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="drawer-body">
+          <div class="dd-cover" id="dd-cover">
+            <span class="dd-cover-tag" id="dd-cover-tag"></span>
+            <span class="dd-cover-watermark" id="dd-cover-watermark"></span>
+          </div>
+          <div class="dd-meta-grid">
+            <div><div class="dd-meta-k">分类</div><div class="dd-meta-v" id="dd-cat">-</div></div>
+            <div><div class="dd-meta-k">当前状态</div><div class="dd-meta-v" id="dd-status">-</div></div>
+            <div><div class="dd-meta-k">包类型</div><div class="dd-meta-v" id="dd-type">-</div></div>
+            <div><div class="dd-meta-k">本地版本</div><div class="dd-meta-v" id="dd-loc">-</div></div>
+            <div><div class="dd-meta-k">上线版本</div><div class="dd-meta-v" id="dd-onl">-</div></div>
+            <div><div class="dd-meta-k">来源</div><div class="dd-meta-v" id="dd-source">-</div></div>
+          </div>
+          <div class="dd-section-title">模组介绍</div>
+          <p class="dd-desc" id="dd-desc">-</p>
+          <div class="dd-extra" id="dd-extra"></div>
+          <div class="dd-actions">
+            <button type="button" class="btn btn-pink dd-btn-block" id="btn-dd-install">安装 / 更新</button>
+            <div class="dd-btn-row">
+              <button type="button" class="btn btn-dark" id="btn-dd-check">勾选</button>
+              <button type="button" class="btn btn-dark" id="btn-dd-local-pkg">指定本地包…</button>
+            </div>
+            <div class="dd-btn-row">
+              <button type="button" class="btn btn-dark" id="btn-dd-open-page">打开它的页面</button>
+              <button type="button" class="btn btn-dark dd-btn-danger" id="btn-dd-uninstall">卸载</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <aside class="side-drawer hidden" id="drawer-sources">
+        <div class="drawer-head">
+          <h2>管理来源</h2>
+          <button type="button" class="drawer-close" id="btn-ds-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="drawer-body">
+          <div class="src-form-label">添加来源 URL（JSON 模组清单）</div>
+          <label class="src-field-k">来源 URL</label>
+          <input id="src-new-url" class="input" placeholder="https://example.com/manifest.json" />
+          <div class="src-form-2col">
+            <div>
+              <label class="src-field-k">名称（可选）</label>
+              <input id="src-new-name" class="input" placeholder="来源自己的名称" />
+            </div>
+            <div>
+              <label class="src-field-k">格式</label>
+              <select id="src-new-format" class="input"><option value="auto">自动（JSON 清单）</option></select>
+            </div>
+          </div>
+          <div class="dd-btn-row src-btn-row">
+            <button type="button" class="btn btn-pink" id="btn-src-add">添加来源</button>
+            <button type="button" class="btn btn-dark" id="btn-src-test">测试</button>
+            <button type="button" class="btn btn-dark" id="btn-src-default">恢复默认来源</button>
+          </div>
+          <p class="src-test-msg hidden" id="src-test-msg"></p>
+          <p class="dd-tip">支持 {"mods":[...]} 格式的 JSON 清单（与默认清单相同）。多个来源的模组会合并展示，相同 ID 以先添加的来源优先。</p>
+
+          <div class="src-form-label src-list-heading">你的来源</div>
+          <div class="src-list" id="src-list"></div>
+          <p class="dd-tip">默认源来自上方「清单地址」（默认国内 OSS）。自定义来源由你选择，请遵守对应来源的规则与许可。</p>
+        </div>
+      </aside>
 
       <div class="resize-grip" id="resize-grip" title="拖动调整窗口大小"></div>
     </div>
