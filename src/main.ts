@@ -60,13 +60,25 @@ function renderTargetMenu() {
     .map((c) => {
       const active = c.path.toLowerCase() === cur ? " active" : "";
       const badge = c.has_vise ? `<span class="ci-vise-badge">已装 VISE</span>` : "";
+      const srcLabel = c.source === "启动器配置" ? "启动器默认启动路径（推荐）" : c.source;
       return `<div class="combo-item${active}" data-path="${escapeHtml(c.path)}" title="${escapeHtml(c.path)}">
         <div class="ci-path">${escapeHtml(c.path)}</div>
-        <div class="ci-meta">${badge}<span>运行器：${escapeHtml(c.exe_name)} · 来源：${escapeHtml(c.source)}</span></div>
+        <div class="ci-meta">${badge}<span>运行器：${escapeHtml(c.exe_name)} · 来源：${escapeHtml(srcLabel)}</span></div>
       </div>`;
     })
     .join("");
   menu.innerHTML = `<div class="combo-hint">扫描到 ${targetCandidates.length} 个运行器目录，点击切换；也可手动输入路径后回车</div>${items}`;
+}
+
+function warnIfDifferentFromLauncher(targetPath: string, showStatus: boolean) {
+  const t = targetPath.trim().replace(/[\\/]+$/, "").toLowerCase();
+  const cfg = targetCandidates.find((c) => c.source === "启动器配置");
+  if (!cfg || !t) return;
+  if (t !== cfg.path.trim().replace(/[\\/]+$/, "").toLowerCase()) {
+    const msg = `当前目录与启动器默认启动的运行器目录不一致（当前：${targetPath}，启动器默认：${cfg.path}），装到这里对默认启动的那份不生效`;
+    appendLog(`[提醒] ${msg}`);
+    if (showStatus) setStatus(`注意：当前目录不是启动器默认启动目录（启动器默认：${cfg.path}）`);
+  }
 }
 
 async function applyTargetPath(path: string, statusMsg: string) {
@@ -74,6 +86,7 @@ async function applyTargetPath(path: string, statusMsg: string) {
   await saveSettings();
   setStatus(statusMsg);
   renderTargetMenu();
+  warnIfDifferentFromLauncher(path, true);
   await scanLocal();
 }
 
@@ -93,6 +106,8 @@ async function discoverTargets(auto = false, openAfter = false) {
     if (auto && !cur && targetCandidates.length > 0) {
       const best = targetCandidates[0];
       await applyTargetPath(best.path, `已自动定位安装目录：${best.path}（点右侧 ▾ 可切换其它目录）`);
+    } else {
+      warnIfDifferentFromLauncher(cur, auto);
     }
     if (openAfter) setTargetMenuOpen(true);
     else renderTargetMenu();
