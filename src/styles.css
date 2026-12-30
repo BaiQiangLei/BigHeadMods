@@ -2356,3 +2356,42 @@ html, body {
 .dd-actions .dd-btn-danger:hover:not(:disabled) {
   background: rgba(90, 54, 140, 0.9) !important;
 }
+
+.mp-path-row #btn-rescan-target {
+  font-weight: 700;
+  padding: 7px 18px;
+  font-size: 13px;
+  color: #ffffff;
+}
+.list-head,
+.mod-row {
+  grid-template-columns: minmax(140px, 1.05fr) minmax(165px, 1.35fr) 80px 80px 84px 78px 86px 118px;
+}
+.row-ops {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.row-op-btn {
+  border: none !important;
+  background: #1c142b !important;
+  color: #ffffff !important;
+  font-weight: 600;
+  padding: 5px 11px !important;
+  font-size: 11.5px !important;
+  border-radius: 7px !important;
+  cursor: pointer;
+  font-family: inherit;
+}
+.row-op-btn:hover:not(:disabled) { background: #2d2045 !important; }
+.row-op-btn:disabled { opacity: 0.4; }
+.row-op-un { background: rgba(62, 38, 98, 0.85) !important; color: #f4ebff !important; }
+.help-card .help-lead {
+  font-size: 14px;
+  color: #f5e8ff;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(247, 91, 158, 0.09);
+}

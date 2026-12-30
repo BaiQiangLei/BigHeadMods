@@ -40,7 +40,7 @@
               <button type="button" class="combo-toggle" id="btn-target-dropdown" title="展开扫描到的运行器目录">▾</button>
               <div class="combo-menu hidden" id="target-menu"></div>
             </div>
-            <button class="btn btn-dark btn-sm" id="btn-rescan-target" title="重新扫描电脑上的运行器目录">扫描</button>
+            <button class="btn btn-pink btn-sm" id="btn-rescan-target" title="重新扫描电脑上的运行器目录">扫描</button>
             <button class="btn btn-dark btn-sm" id="btn-browse">浏览…</button>
             <button class="btn btn-dark btn-sm" id="btn-toggle-net" title="展开代理与主清单地址设置">网络/清单 ▾</button>
           </div>
@@ -252,30 +252,48 @@
       <main id="view-help" class="view hidden">
         <section class="card help-card">
           <h2>BigHeadMods 使用说明</h2>
-          <p><strong>安装顺序：VISE → Modmee → AllGarages99（全程先退出游戏与启动器）</strong></p>
-          <h3>1. 下载地址</h3>
-          <p>GitHub 官方（需梯子）：VISE（letilav0/VISE）、Modmee（Modmee/modmee-character-editor）、AllGarages99（psd8p9czyk-lang/AllGarages99）。</p>
-          <p>无梯子网盘：夸克 https://pan.quark.cn/s/6b325a82ff07 ｜ 百度 https://pan.baidu.com/s/15DcWQXdgQz46r7gYwByDjQ （提取码 <code>mv8k</code>）</p>
-          <h3>2. 自动安装（本工具）</h3>
-          <p>1) 「安装目录」选你的启动器所在文件夹（如含 vodka-continued.exe 的文件夹）。<br/>
-             2) 勾选要装的 Mod（VISE 会先自动静默安装好脚手架）。无梯子时填上方「代理」（如 socks5://127.0.0.1:3067）。<br/>
-             3) VISF-Port 默认使用本地包 <code>packages/visf-port-1.0.0.zip</code>；没有该文件可只勾选它后点「指定本地包…」选你的压缩包。</p>
-          <h3>3. 手动安装备用流程</h3>
-          <p><strong>VISE：</strong>完整解压后运行 Install 安装程序 → 输入 <code>1</code> → 选启动器对应数字。<br/>
-             <strong>Modmee：</strong>仅合并解压出的 <code>payload\editor\plugins</code> 内容到启动器对应 <code>plugins</code> 文件夹（合并，别整套替换，别多套一层 plugins）。</p>
-          <h3>4. 装完自检</h3>
-          <p><code>plugins</code> 下 <code>modmee.asi</code> 与 <code>vise-menu.asi</code> 并排存在，且 <code>plugins\modmee_core\modmee_core.dll</code> 存在。</p>
-          <h3>5. 勾选规则与工具自更新</h3>
-          <p><strong>只有「勾选（√）」决定安装范围</strong>：默认全部不勾选；单击行任意位置或勾选框都能切换勾选，勾中的行会带淡粉色底色，勾选状态会自动记忆到下次打开。底部只有一个「安装/更新勾选」按钮，括号里就是当前勾选的数量。<br/>
-             「指定本地包…」作用于唯一勾选的 Mod；「清除覆盖」清除所有勾选 Mod 的本地包。「强制重装」开启后忽略“已是最新”强制覆盖安装（仍保留自定义 ini 配置）。<br/>
-             <strong>卸载勾选…</strong>：先<strong>退出游戏</strong>，再勾选要卸载的 Mod 并点击该按钮，弹窗二次确认后删除对应安装文件并清除状态记录；配置文件（如 <code>mods.ini</code>）、其他 Mod 共用的文件和下载缓存保留，VISE 使用官方卸载器卸载。手动复制、无安装记录的文件不会被盲目删除。</p>
-             <strong>工具自更新</strong>：左下角版本号旁的「检查更新」按钮用于升级 BigHeadMods 自身。检测到新版本时按钮变粉显示「升级到 vX.X.X」，点击后自动下载、校验、替换并重启工具。</p>
+          <p class="help-lead">四个顶部标签：<strong>模组管理</strong>（卡片市场）、<strong>实用功能</strong>（F10 汉化与运行库等工具）、<strong>使用说明</strong>、<strong>运行日志</strong>（完整日志查看与导出）。</p>
+
+          <h3>1. 选择安装目录（所有功能共用）</h3>
+          <p>在「模组管理」顶部「安装目录」选择启动器所在文件夹（含 <code>vodka-continued.exe</code>、<code>vodka.exe</code> 或 <code>tequila.exe</code> 的文件夹）。</p>
+          <p>点右侧粉色<strong>「扫描」</strong>自动扫描电脑上的启动器目录，或点输入框右侧「▾」下拉切换；「浏览…」可手动选文件夹。<strong>实用功能里的运行库和 F10 汉化都跟随这个目录</strong>，无需重复选择。</p>
+          <p>模组清单默认走国内阿里云 OSS 自动直连（自动绕过系统代理）。右侧「网络/清单 ▾」可展开特殊代理与主清单地址设置，一般保持默认即可。</p>
+
+          <h3>2. 安装 / 更新 / 卸载规则（与状态同步）</h3>
+          <p>卡片和列表视图的操作按钮按状态自动变化：</p>
+          <p>· <strong>未安装</strong>：只显示「安装」按钮，点击直接安装该模组。<br/>
+             · <strong>已安装且已是最新</strong>：只显示「卸载」按钮（无更新/重装按钮）。<br/>
+             · <strong>已安装但有新版本</strong>：显示「更新」和「卸载」两个按钮。<br/>
+             · <strong>右下角「一键更新 (N)」</strong>：只更新所有有新版本的已安装模组，<strong>已是最新和未安装的都不动</strong>；全部最新时显示「全部已是最新」并置灰。</p>
+          <p><strong>前置依赖</strong>：多数模组依赖 VISE 脚手架，安装带前置依赖的模组时工具会自动先装依赖。<strong>卸载前请先退出游戏</strong>，二次确认后只删安装记录中的文件；配置（如 <code>mods.ini</code>）、共用文件和下载缓存保留，VISE 使用官方卸载器卸载。</p>
+
+          <h3>3. 详情侧边栏（点卡片或点列表行打开）</h3>
+          <p>点击卡片或表格行，右侧滑出详情：完整封面图、状态与版本对比、<strong>完整介绍和默认按键说明（不截断）</strong>、前置依赖。底部提供安装/更新（需要时显示）、「指定本地包…」（用自己本地的压缩包或文件夹覆盖该模组在线包）、「打开它的页面」（浏览器打开项目主页）和「卸载」。按 <code>Esc</code> 或点遮罩空白处关闭。</p>
+
+          <h3>4. 搜索、筛选、排序与视图</h3>
+          <p>· 搜索框支持搜名称、介绍、按键词（如 <code>F8</code>、<code>B键</code>）；中间切换「浏览 / 已安装 / 版本更新」；下方按来源胶囊、分类筛选，右侧下拉排序（默认顺序 / 名称 A-Z / 已安装优先 / 可更新优先）。<br/>
+             · 「大小：小 / 中 / 大」调整卡片尺寸（自动记忆）；「列表视图 / 卡片视图」切换布局（列表视图最后一列「操作」按状态提供安装/更新/卸载按钮）；「刷新清单」重新拉取最新清单。</p>
+
+          <h3>5. 管理来源（多清单合并）</h3>
+          <p>点「管理来源」打开右侧抽屉：填入 JSON 模组清单 URL（格式与默认清单 <code>{"mods":[...]}</code> 相同，也支持模组对象数组），可填名称。建议先点「测试」验证读取数量，再点「添加来源」。下方「你的来源」支持启停开关、重新读取、编辑、移除；多来源合并展示，相同 ID 先添加的来源优先。「恢复默认来源」还原官方国内 OSS 清单。</p>
+
+          <h3>6. 实用功能速览</h3>
+          <p>· <strong>运行库一键安装</strong>：自动识别目录属于 Tequila 还是 Vodka 系，套用各自官方 SHA-256 标准（自动处理 MFG-Unlocker 版本与 SDL 许可文件名差异），国内 OSS 直连下载。组件明细默认收起，点「展开明细」可逐项安装/重装；「打开缓存目录」直接查看下载包位置。<br/>
+             · <strong>Vodka / Tequila F10 中文汉化</strong>：在旁边放 <code>vodka-continued-zh.exe</code> 或 <code>tequila-zh.exe</code> 并让启动器改用它，<strong>原版 exe 不动</strong>，可一键切回原版；同目录 <code>f10_zh.tsv</code> 支持热改补词。切换前请先退出游戏。<br/>
+             · 下方提供 Modmee 共存修复、亲密框架开关与加减速 W/S 改键、ExtendedShops 防崩溃优化、快捷打开 plugins / mods 目录等工具。</p>
+
+          <h3>7. 下载缓存位置</h3>
+          <p>模组和运行库的压缩包统一缓存在安装目录下的 <code>.mod-pack-cache</code> 隐藏文件夹（命中缓存不重复下载），解压后直接写入启动器对应目录。卡片封面图缓存在 <code>%APPDATA%\BigHeadMods\cover-cache</code>，首次下载后离线也能秒开。</p>
+
+          <h3>8. 运行日志与工具自更新</h3>
+          <p><strong>点击底部状态栏那行最新日志文字</strong>可直接跳转到「运行日志」页。日志页支持关键词筛选、自动滚动开关、复制全部、复制选中（也可选中后按 <code>Ctrl+C</code>）、导出 <code>.txt</code> 和清空。<br/>
+             左下角「检查更新」升级工具自身，检测到新版本时变粉显示「升级到 vX.X.X」，点击后自动下载、校验 SHA-256、替换并重启。</p>
         </section>
       </main>
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.4</span>
+          <span class="ver-badge" id="ver-badge">v0.4.5</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>

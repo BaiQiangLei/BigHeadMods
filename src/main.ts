@@ -300,7 +300,7 @@ async function updateAllOutdated() {
 }
 
 function renderHead() {
-  const cols = ["Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态", "查看项目"];
+  const cols = ["Mod 名称", "介绍", "本地版本", "上线版本", "来源", "状态", "查看项目", "操作"];
   document.getElementById("list-head")!.innerHTML = cols.map((c, i) => `<div class="${i === 1 ? "head-desc" : ""}">${c}</div>`).join("");
 }
 
@@ -431,6 +431,9 @@ function renderRows() {
         const cls = "mod-row";
         const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
         const desc = (r.desc || "").trim() || "—";
+        const rowOps = r.loc === "未安装"
+          ? `<button type="button" class="row-op-btn" data-row-action="install" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
+          : `<div class="row-ops">${r.text === "可更新" ? `<button type="button" class="row-op-btn" data-row-action="update" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="row-op-btn row-op-un" data-row-action="uninstall" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
         return `<div class="${cls}" data-id="${r.id}">
           <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
           <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
@@ -439,6 +442,7 @@ function renderRows() {
           <div>${escapeHtml(r.src)}</div>
           <div class="cell-status ${r.cls}">${r.text}</div>
           <div class="cell-action"><button type="button" class="row-view-btn" data-view="${escapeHtml(r.id)}" title="在浏览器打开该 Mod 对应的项目地址">查看项目</button></div>
+          <div class="cell-op">${rowOps}</div>
         </div>`;
       })
       .join("");
@@ -1058,6 +1062,22 @@ function setupUiEvents() {
         await invoke("open_url", { url });
       } catch (err) {
         setStatus(`打开项目地址失败: ${err}`);
+      }
+      return;
+    }
+    const rowActBtn = target.closest<HTMLButtonElement>("[data-row-action]");
+    if (rowActBtn) {
+      e.stopPropagation();
+      if (busy) return;
+      const id = rowActBtn.dataset.rowId!;
+      const act = rowActBtn.dataset.rowAction;
+      if (act === "install" || act === "update") {
+        void startInstallForIds([id]);
+      } else if (act === "uninstall") {
+        const m = modDefs.find((x) => x.id === id);
+        pendingUninstallIds = [id];
+        document.getElementById("uninstall-modal-text")!.textContent = `即将卸载「${m?.name || id}」。`;
+        document.getElementById("uninstall-modal")!.classList.remove("hidden");
       }
       return;
     }
