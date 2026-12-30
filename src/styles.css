@@ -2324,3 +2324,35 @@ html, body {
 .dd-cover { height: auto; aspect-ratio: 16 / 9; min-height: 0; }
 
 .mod-cover-img { animation: none !important; }
+
+.mod-card .btn.card-install-btn {
+  border: none !important;
+  box-shadow: none !important;
+  background: #1c142b !important;
+  color: #ffffff !important;
+}
+.mod-card .btn.card-install-btn:hover:not(:disabled) {
+  background: #2d2045 !important;
+}
+.mod-card .btn-uninstall-sm {
+  background: rgba(62, 38, 98, 0.82) !important;
+  color: #f4ebff !important;
+}
+.mod-card .btn-uninstall-sm:hover:not(:disabled) {
+  background: rgba(90, 54, 140, 0.9) !important;
+}
+.dd-actions .btn {
+  border: none !important;
+  box-shadow: none !important;
+  background: #1c142b !important;
+  color: #ffffff !important;
+}
+.dd-actions .btn:hover:not(:disabled) {
+  background: #2d2045 !important;
+}
+.dd-actions .dd-btn-danger {
+  background: rgba(62, 38, 98, 0.82) !important;
+}
+.dd-actions .dd-btn-danger:hover:not(:disabled) {
+  background: rgba(90, 54, 140, 0.9) !important;
+}
