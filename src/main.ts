@@ -388,7 +388,7 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const srcLabel = modSourceLabel(m);
     const cat = categoryOf(m);
     const desc = (r.desc || "").trim() || "暂无介绍";
-    const coverImg = m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" onerror="this.remove()" alt="" />` : "";
+    const coverImg = m.cover ? `<img class="mod-cover-img" src="${escapeHtml(m.cover)}" loading="lazy" decoding="async" onerror="this.remove()" alt="" />` : "";
     const footBtns = r.loc === "未安装"
       ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="install" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
       : `<div class="card-btn-group">${r.text === "可更新" ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="update" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="btn btn-dark card-install-btn btn-uninstall-sm" data-card-action="uninstall" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
@@ -1456,7 +1456,35 @@ function chooseLocalOverrideForId(id: string) {
   document.getElementById("local-modal")!.classList.remove("hidden");
 }
 
+let cardSize: "s" | "m" | "l" = (() => {
+  try {
+    const v = localStorage.getItem("bhm.cardSize");
+    return v === "s" || v === "l" || v === "m" ? v : "m";
+  } catch { return "m"; }
+})();
+
+function applyCardSize() {
+  const grid = document.getElementById("mod-grid");
+  if (grid) {
+    const minW = cardSize === "s" ? "198px" : cardSize === "l" ? "318px" : "248px";
+    grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${minW}, 1fr))`;
+  }
+  document.querySelectorAll<HTMLButtonElement>("#card-size-seg .size-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.size === cardSize);
+  });
+}
+
 function bindMarketActions() {
+  applyCardSize();
+  document.getElementById("card-size-seg")!.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".size-btn");
+    if (!btn) return;
+    const v = btn.dataset.size;
+    if (v !== "s" && v !== "m" && v !== "l") return;
+    cardSize = v;
+    try { localStorage.setItem("bhm.cardSize", cardSize); } catch {}
+    applyCardSize();
+  });
   document.getElementById("btn-toggle-net")!.addEventListener("click", () => {
     const row = document.getElementById("net-extra-row")!;
     const hidden = row.classList.toggle("hidden");
