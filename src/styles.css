@@ -2395,3 +2395,5 @@ html, body {
   border-radius: 10px;
   background: rgba(247, 91, 158, 0.09);
 }
+
+.market-view-controls { gap: 8px; }
