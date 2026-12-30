@@ -64,21 +64,7 @@
               <button class="seg-btn filter-btn" data-filter="已安装">已安装</button>
               <button class="seg-btn filter-btn" data-filter="可更新">版本更新</button>
             </div>
-            <div class="market-right-btns">
-              <button class="btn btn-dark btn-sm" id="btn-manage-sources">管理来源</button>
-              <button class="btn btn-dark btn-sm" id="btn-refresh-list" title="重新读取模组清单">刷新清单</button>
-            </div>
-          </div>
-          <div class="market-row-sub">
-            <div class="source-pills" id="source-pills"></div>
-            <div class="market-selects market-view-controls">
-              <button class="btn btn-dark btn-sm" id="btn-view-mode" title="在卡片视图和表格视图之间切换">列表视图</button>
-              <div class="card-size-seg" id="card-size-seg" title="调整卡片大小（自动记忆）">
-                <span class="size-seg-lbl">大小</span>
-                <button type="button" class="size-btn" data-size="s">小</button>
-                <button type="button" class="size-btn" data-size="m">中</button>
-                <button type="button" class="size-btn" data-size="l">大</button>
-              </div>
+            <div class="market-selects">
               <div class="ndrop" id="ndrop-cat">
                 <button type="button" class="ndrop-btn" id="ndrop-cat-btn">
                   <span id="ndrop-cat-label">所有分类</span>
@@ -92,6 +78,22 @@
                   <svg class="ndrop-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
                 </button>
                 <div class="ndrop-menu hidden" id="ndrop-sort-menu"></div>
+              </div>
+            </div>
+          </div>
+          <div class="market-row-sub">
+            <div class="source-pills" id="source-pills"></div>
+            <div class="market-selects market-view-controls">
+              <button type="button" class="icon-view-btn" id="btn-view-mode" title="切换卡片 / 列表视图" aria-label="切换视图模式"></button>
+              <div class="card-size-seg" id="card-size-seg" title="调整卡片大小（自动记忆）">
+                <span class="size-seg-lbl">大小</span>
+                <button type="button" class="size-btn" data-size="s">小</button>
+                <button type="button" class="size-btn" data-size="m">中</button>
+                <button type="button" class="size-btn" data-size="l">大</button>
+              </div>
+              <div class="market-right-btns market-src-btns">
+                <button class="btn btn-dark btn-sm" id="btn-manage-sources">管理来源</button>
+                <button class="btn btn-dark btn-sm" id="btn-refresh-list" title="重新读取模组清单">刷新清单</button>
               </div>
             </div>
           </div>
@@ -293,7 +295,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.7</span>
+          <span class="ver-badge" id="ver-badge">v0.4.8</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>

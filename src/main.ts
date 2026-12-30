@@ -454,7 +454,15 @@ function renderRows() {
   gridEl.classList.toggle("hidden", modViewMode !== "grid");
   listWrap.classList.toggle("hidden", modViewMode !== "list");
   const vmBtn = document.getElementById("btn-view-mode") as HTMLButtonElement | null;
-  if (vmBtn) vmBtn.textContent = modViewMode === "grid" ? "列表视图" : "卡片视图";
+  if (vmBtn) {
+    if (modViewMode === "grid") {
+      vmBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor"><rect x="1.5" y="1.5" width="6" height="6" rx="1.4"/><rect x="10.5" y="1.5" width="6" height="6" rx="1.4"/><rect x="1.5" y="10.5" width="6" height="6" rx="1.4"/><rect x="10.5" y="10.5" width="6" height="6" rx="1.4"/></svg>`;
+      vmBtn.title = "当前：卡片视图（点击切换为列表视图）";
+    } else {
+      vmBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><rect x="1.5" y="2.5" width="2.4" height="2.4" rx="0.6"/><rect x="6" y="2.8" width="10.5" height="1.8" rx="0.9"/><rect x="1.5" y="7.8" width="2.4" height="2.4" rx="0.6"/><rect x="6" y="8.1" width="10.5" height="1.8" rx="0.9"/><rect x="1.5" y="13.1" width="2.4" height="2.4" rx="0.6"/><rect x="6" y="13.4" width="10.5" height="1.8" rx="0.9"/></svg>`;
+      vmBtn.title = "当前：列表视图（点击切换为卡片视图）";
+    }
+  }
   if (detailModId && !document.getElementById("drawer-detail")!.classList.contains("hidden")) {
     fillDetailDrawer(detailModId);
   }

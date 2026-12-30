@@ -2397,3 +2397,26 @@ html, body {
 }
 
 .market-view-controls { gap: 8px; }
+
+.icon-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(10, 6, 22, 0.85);
+  color: #efe6ff;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.icon-view-btn:hover {
+  border-color: rgba(247, 91, 158, 0.5);
+  color: #ffd6ea;
+  background: rgba(40, 20, 64, 0.85);
+}
+.market-src-btns {
+  margin-left: 6px;
+}
