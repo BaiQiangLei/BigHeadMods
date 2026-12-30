@@ -227,7 +227,7 @@ fn drive_is_fixed(root: &str) -> bool {
     }
 }
 
-fn do_scan(current_target: &str) -> Vec<TargetCandidate> {
+pub(crate) fn do_scan(current_target: &str) -> Vec<TargetCandidate> {
     let deadline = Instant::now() + Duration::from_millis(4000);
     let mut out: Vec<(PathBuf, String, String)> = Vec::new();
     let mut direct_seen: HashSet<String> = HashSet::new();

@@ -1082,6 +1082,29 @@ html, body {
   color: #f5eeff;
 }
 
+.rt-action-row {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.rt-opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #e8dcff;
+  cursor: pointer;
+  margin-right: 6px;
+}
+
+.rt-opt-label input[type="checkbox"] {
+  accent-color: #f75b9e;
+  width: 15px;
+  height: 15px;
+}
+
 .tq-rt-list {
   margin-top: 8px;
   max-height: 270px;

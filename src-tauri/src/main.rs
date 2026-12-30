@@ -5,6 +5,7 @@ mod detect;
 mod discover;
 mod engine;
 mod net;
+mod runtimes;
 mod selfupdate;
 mod tequila;
 mod utils;
@@ -441,6 +442,9 @@ fn main() {
             tequila::tequila_zh_install,
             tequila::tequila_zh_restore,
             tequila::tequila_runtimes_install,
+            runtimes::runtime_get_status,
+            runtimes::runtime_scan_dirs,
+            runtimes::runtime_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BigHeadMods");
