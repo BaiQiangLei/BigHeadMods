@@ -107,6 +107,32 @@
               </div>
             </section>
 
+            <section class="card tool-card tq-card">
+              <div class="tool-head">
+                <h3>Tequila F10 中文汉化 &amp; 运行环境安装</h3>
+                <span class="badge" id="st-tq-mode">读取中…</span>
+              </div>
+              <div class="tq-path-row">
+                <label class="lbl">Tequila 目录</label>
+                <input id="input-tq-path" class="input" placeholder="留空自动定位 Tequila 目录（含 tequila.exe 的文件夹），也可手动选择" />
+                <button class="btn btn-dark btn-sm" id="btn-tq-browse">浏览…</button>
+                <button class="btn btn-dark btn-sm" id="btn-tq-refresh">刷新状态</button>
+              </div>
+              <p class="path-note" id="tq-core-info">当前核心：…</p>
+              <div class="tool-btns">
+                <button class="btn btn-pink" id="btn-tq-zh-on">开启 / 更新中文 F10（国内 OSS）</button>
+                <button class="btn btn-dark" id="btn-tq-zh-off">切回原版核心</button>
+              </div>
+              <p class="desc">不覆盖原版 <code>tequila.exe</code>，在旁边放 <code>tequila-zh.exe</code> 并让启动器改选它启动；词典 3550+ 词条并支持带变量提示翻译，旁边 <code>f10_zh.tsv</code> 可 2 秒热改补词。<strong>切换前请先退出游戏</strong>（工具会自动关闭启动器保存配置并恢复管线进度横幅）。</p>
+
+              <div class="tq-rt-head">
+                <span class="tq-sub-title">Tequila 运行环境（国内 OSS 直连下载 · 按官方 SHA-256 逐文件校验）</span>
+                <button class="btn btn-pink btn-sm" id="btn-tq-rt-all">一键补齐 / 修复全部</button>
+              </div>
+              <p class="desc" id="tq-rt-summary">状态读取中…</p>
+              <div class="tq-rt-list" id="tq-rt-list"></div>
+            </section>
+
             <section class="card tool-card">
               <div class="tool-head">
                 <h3>Modmee 共存修复</h3>
@@ -193,7 +219,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.14</span>
+          <span class="ver-badge" id="ver-badge">v0.3.15</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text" id="status-text">就绪</span>

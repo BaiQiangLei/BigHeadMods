@@ -1,0 +1,344 @@
+{
+  "zh_core": {
+    "version": "1.0.0-zh2",
+    "build_id": "e5ae11a553eb-20261230034931",
+    "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/tequila-zh/e5ae11a553eb/tequila-zh.exe",
+    "sha256": "4e3a7540334ee32665d7480efdac316b261b3775e6836f89770b9625cd6c844f"
+  },
+  "runtimes": [
+    {
+      "id": "agility",
+      "name": "Direct3D 12 Agility SDK 1.620.2",
+      "optional": false,
+      "folder": "D3D12",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/agility.zip",
+      "sha256": "b6c24672c8bba727da29a9bd5254e6e541522408fd60a212166582c276758b3a",
+      "files": [
+        {
+          "path": "D3D12/D3D12Core.dll",
+          "sha256": "70a6d47d335b4a15180544c01a35b84474522a369dc582d85fe057313a3aeaa0"
+        },
+        {
+          "path": "D3D12/LICENSE.txt",
+          "sha256": "c30b054818f141f016901bbb6260069bed3bdb0ee30bbad52f389258ec1a50af"
+        }
+      ]
+    },
+    {
+      "id": "sdl",
+      "name": "SDL3 3.4.20 窗口与输入",
+      "optional": false,
+      "folder": "",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/sdl.zip",
+      "sha256": "cf78fe9cb12dc6d473c690bdaeae375c74be0b6caffec59041cc1143e59f3b61",
+      "files": [
+        {
+          "path": "SDL3.dll",
+          "sha256": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"
+        },
+        {
+          "path": "LICENSE.txt",
+          "sha256": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd"
+        }
+      ]
+    },
+    {
+      "id": "dlss",
+      "name": "NVIDIA DLSS 超分 310.9.16",
+      "optional": false,
+      "folder": "dlss",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss.zip",
+      "sha256": "57c7b78063123250804afd73080f70c8bf93adbf8b76b70357442c827209f55c",
+      "files": [
+        {
+          "path": "dlss/nvngx_dlss.dll",
+          "sha256": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"
+        }
+      ]
+    },
+    {
+      "id": "dlss-rr",
+      "name": "NVIDIA DLSS 光线重建 310.9.16",
+      "optional": false,
+      "folder": "dlss",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss-rr.zip",
+      "sha256": "e1ed3670a8f9996c9510e9cebb877ea5ee10497b3366b1bbd28d0f3fe4760e56",
+      "files": [
+        {
+          "path": "dlss/nvngx_dlssd.dll",
+          "sha256": "b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee"
+        }
+      ]
+    },
+    {
+      "id": "dlss-latewarp",
+      "name": "NVIDIA Reflex 2 Frame Warp 310.7",
+      "optional": false,
+      "folder": "dlss",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss-latewarp.zip",
+      "sha256": "0b738d6730830bdbfb22e6ed5e10e04892bc3b9635ff06c2376c71aac26116e5",
+      "files": [
+        {
+          "path": "dlss/nvngx_latewarp.dll",
+          "sha256": "4cd075c1602458f731480db39c8c84965fb15c36e77c5ecc3304a6c199a893d2"
+        }
+      ]
+    },
+    {
+      "id": "dlss-nr",
+      "name": "DLSS Neural Rendering（RTX 50 签名版，可选）",
+      "optional": true,
+      "folder": "dlss",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss-nr.zip",
+      "sha256": "35dbea606be004b2810cb8c68911034c8dd235cfcd64f40856072af948f00a7c",
+      "files": [
+        {
+          "path": "dlss/nvngx_dlssnr.dll",
+          "sha256": "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f"
+        }
+      ]
+    },
+    {
+      "id": "dlss-nr-compat",
+      "name": "DLSS Neural Rendering（RTX 20/30/40 可选）",
+      "optional": true,
+      "folder": "dlss-nr-compat",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss-nr-compat.zip",
+      "sha256": "2309c48acba8ce0f1a5b97bd4bf5defea6c364cf8ae91223dd76a3bb5f79eba2",
+      "files": [
+        {
+          "path": "dlss-nr-compat/nvngx_dlssnr.dll",
+          "sha256": "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed"
+        }
+      ]
+    },
+    {
+      "id": "dlss-int8",
+      "name": "DLSS INT8 加速 0.4.3（RTX 20/30）",
+      "optional": false,
+      "folder": "dlss-int8",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlss-int8.zip",
+      "sha256": "e7636d8d9cbe082d7f7d5245629e43557391291118949a9170fd5ba0f01a1eec",
+      "files": [
+        {
+          "path": "dlss-int8/dlssg_sm86.dll",
+          "sha256": "898190fe1521027cd6b3a2a881a2558a993be7dbf9c94ec90c6128e36f634a56"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/backend/sm86_backend.dll",
+          "sha256": "2e73ff16db16cf75bd9aecfdbe918520c112db4595572602bab0be311e472fdb"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/kernels/fg_kernels.dll",
+          "sha256": "1b98a185873edefbfac0fbc2874b1da85289b84c963d340f87c7cc5e7eaff7b3"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/xefg/xefg_kernels.dll",
+          "sha256": "00bf4d9a07ba9e855c9af2cdf76037c55ed14ab42a19e7f78917413ca846e73f"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/runtime/nvngx_dlssg.dll",
+          "sha256": "cadee1aa6db3907babdc3285da2aebc4553d92b89c38ba3eae8abd8bba1bea72"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/sr/nvngx_dlss.dll",
+          "sha256": "858ccff96360c3098db9264cd6f13d04a027e09b6ce7ad5bbc297570e824b4f2"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/sr/sr_kernels.dll",
+          "sha256": "da77fb2ee39137145545511b68a179c85942b32615ddc615dcc4807a9c48801c"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/rr/nvngx_dlssd.dll",
+          "sha256": "8be37e0da7a04852a84e45315f7d231ca59a3c3c71f6b4ea9680e883966b3cbf"
+        },
+        {
+          "path": "dlss-int8/dlssg_sm86/rr/rr_kernels.dll",
+          "sha256": "66450c1e516c8341323adb95eb4b872b8165ee6bec0edc0c7919368c94d4cc7a"
+        },
+        {
+          "path": "dlss-int8/THIRD_PARTY_NOTICES.txt",
+          "sha256": "4963071aad4988b4b2323a35eb36ae0fbb23faba3d50be03cf0d85313f5206b9"
+        }
+      ]
+    },
+    {
+      "id": "fsr",
+      "name": "AMD FidelityFX 2.4.0 (FSR)",
+      "optional": false,
+      "folder": "fsr",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/fsr.zip",
+      "sha256": "84a5afe5307747b9ce805491956bd851aa5d4831a31ef8bd28aba91724d11d31",
+      "files": [
+        {
+          "path": "fsr/amd_fidelityfx_loader_dx12.dll",
+          "sha256": "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"
+        },
+        {
+          "path": "fsr/amd_fidelityfx_upscaler_dx12.dll",
+          "sha256": "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"
+        },
+        {
+          "path": "fsr/amd_fidelityfx_framegeneration_dx12.dll",
+          "sha256": "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6"
+        }
+      ]
+    },
+    {
+      "id": "xess",
+      "name": "Intel XeSS 3.0.2 超分与帧生成",
+      "optional": false,
+      "folder": "xess",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/xess.zip",
+      "sha256": "21f7af99534f1bb8d7f2189793f3ea773391ebfcf6e7664d6c3ce22ec55b25bc",
+      "files": [
+        {
+          "path": "xess/libxess.dll",
+          "sha256": "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7"
+        },
+        {
+          "path": "xess/libxess_fg.dll",
+          "sha256": "ec5e0c65e075570c6ede72618bb666d0be0c2e10b2ea9762c0fe8cb8e375ab27"
+        },
+        {
+          "path": "xess/libxell.dll",
+          "sha256": "d2030dcd694fda8f2ec7e044b13e6db8f0b56d4ba9113a5efad334e3f3ded8c7"
+        },
+        {
+          "path": "xess/LICENSE.txt",
+          "sha256": "784be42c39a4a4d03cf85d88e15e59d75828fca773ce45b8dbfffbd7eaf208df"
+        }
+      ]
+    },
+    {
+      "id": "streamline",
+      "name": "NVIDIA Streamline 2.14.16",
+      "optional": false,
+      "folder": "streamline",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/streamline.zip",
+      "sha256": "d9ae4f1dc959ef7a995b735c2d7b6aa59d61fa03442092f03ee660492e69d8fb",
+      "files": [
+        {
+          "path": "streamline/sl.interposer.dll",
+          "sha256": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"
+        },
+        {
+          "path": "streamline/sl.common.dll",
+          "sha256": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"
+        },
+        {
+          "path": "streamline/sl.dlss_g.dll",
+          "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"
+        },
+        {
+          "path": "streamline/sl.reflex.dll",
+          "sha256": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"
+        },
+        {
+          "path": "streamline/sl.pcl.dll",
+          "sha256": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"
+        },
+        {
+          "path": "streamline/nvngx_dlssg.dll",
+          "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"
+        }
+      ]
+    },
+    {
+      "id": "mfg",
+      "name": "Universal MFG-Unlocker 1.8.2",
+      "optional": false,
+      "folder": "mfg",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/mfg.zip",
+      "sha256": "03d626793da385bdff63bdec930a4b37e57d57d07c37b21d3f8c4551c7eecd34",
+      "files": [
+        {
+          "path": "mfg/MFGUnlocker.dll",
+          "sha256": "b61d7f8441a369b2b2c795b73ed4a17d2ca379ed26ab48f45bd31c50a442089a"
+        }
+      ]
+    },
+    {
+      "id": "optiscaler",
+      "name": "OptiScaler v10.0.1-pre1（XeFG 桥接）",
+      "optional": true,
+      "folder": "optiscaler-runtime",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/optiscaler.zip",
+      "sha256": "1502e5a637c58e5bb12df63d620aca3d61d73a617922fc78b432ca623e9426d3",
+      "files": [
+        {
+          "path": "optiscaler-runtime/OptiScaler.dll",
+          "sha256": "7cb8b416d6dc4fab92845f2ff236f496e4eaa6852d37d9e305c5958f9f107c69"
+        }
+      ]
+    },
+    {
+      "id": "dlssg-to-xefg",
+      "name": "dlssg-to-xefg build-34 插件",
+      "optional": true,
+      "folder": "dlssg-to-xefg",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/dlssg-to-xefg.zip",
+      "sha256": "163681c180a2cfb1daf1d1890ccbc9437a1df0c0c475c72f3b88552db2382ad4",
+      "files": [
+        {
+          "path": "dlssg-to-xefg/dlssg_to_xefg_intel_is_better.dll",
+          "sha256": "6080214269702289eb720ffd6dac12d44ab92cd82b3a901990826e87741dc474"
+        },
+        {
+          "path": "dlssg-to-xefg/LICENSE",
+          "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809"
+        }
+      ]
+    },
+    {
+      "id": "virage",
+      "name": "VIrage Benchmark 1.0.0（可选跑分）",
+      "optional": true,
+      "folder": "benchmark",
+      "url": "https://bighead-mods-1332.oss-cn-beijing.aliyuncs.com/bighead-mods/runtimes/tequila/packs/virage.zip",
+      "sha256": "798eb97dcc0970bde93957e00bf1b992ab7b87f88183279c10628aac7a63afa9",
+      "files": [
+        {
+          "path": "benchmark/VIrage.asi",
+          "sha256": "ea953503209a1b5439a56950408894ff0be76fbc5c580fc081c5ad9d2f63a5de"
+        },
+        {
+          "path": "benchmark/VIrage.ini",
+          "sha256": "70b32205be7cd9f186604aef0ec5001a4932542075fac8032e579d120fa5bafd"
+        },
+        {
+          "path": "benchmark/routes/city_30s_smoke.flight",
+          "sha256": "0a3a569ce6c033fee7fdc938b4fc492ec44fbb6452ea429e578697fdc0446144"
+        },
+        {
+          "path": "benchmark/routes/city_60s.flight",
+          "sha256": "56bf9d6b83588e68d36684f6568f7396e42b35069b304ebcf4ade03675946fbb"
+        },
+        {
+          "path": "benchmark/routes/city_60s_camera.flight",
+          "sha256": "5708de4a93ee5f671b8f7c61f3dbd3542f98de482ddda776e504e13e9857ac81"
+        },
+        {
+          "path": "benchmark/routes/city_60s_reverse.flight",
+          "sha256": "57f74de33bc9e59b72c8c89f75bca0094092908f48b20b5dbb9cf4ff3c7bc825"
+        },
+        {
+          "path": "benchmark/routes/city_brickell_50kmh_60s.flight",
+          "sha256": "1879932d86826eb29dafc4885ddccafe11d7f471555af034e8636dfa0c9c81f8"
+        },
+        {
+          "path": "benchmark/routes/night_fog_60s.flight",
+          "sha256": "2716f2516b1d4d58278b041aae47e6b449e1fe1ec5846752ddc6c4465f74c720"
+        },
+        {
+          "path": "benchmark/routes/static_gpu_30s.flight",
+          "sha256": "480e1ef9f956259be6baff56842b1c714cec2a702974262862554c2d85ae1298"
+        },
+        {
+          "path": "benchmark/LICENSE",
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        }
+      ]
+    }
+  ]
+}

@@ -1049,3 +1049,74 @@ html, body {
   margin-top: auto;
   padding-top: 6px;
 }
+
+/* Tequila 运行环境 + F10 汉化卡片 */
+.tq-card {
+  grid-column: 1 / -1;
+}
+
+.tq-path-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
+.tq-path-row .input {
+  flex: 1;
+}
+
+.tq-rt-head {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tq-sub-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f5eeff;
+}
+
+.tq-rt-list {
+  margin-top: 8px;
+  max-height: 270px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.tq-rt-list::-webkit-scrollbar { width: 6px; }
+.tq-rt-list::-webkit-scrollbar-thumb { background: rgba(247, 91, 158, 0.35); border-radius: 99px; }
+
+.tq-rt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(20, 12, 36, 0.36);
+  font-size: 12.5px;
+}
+
+.tq-rt-name {
+  color: #f2eaff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.tq-rt-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}

@@ -545,7 +545,83 @@ function setBadge(id: string, text: string, cls: string) {
   el.className = `badge ${cls}`;
 }
 
+interface TequilaRuntimeItem {
+  id: string;
+  name: string;
+  folder: string;
+  optional: boolean;
+  status: "verified" | "missing" | "mismatch";
+  missing: string[];
+  mismatched: string[];
+}
+
+interface TequilaStatusDto {
+  found: boolean;
+  dir: string;
+  larpExe: string;
+  activeCore: "zh" | "original" | "other" | "none";
+  zhPresent: boolean;
+  zhVersion?: string;
+  hidePipelineBanner?: boolean;
+  runtimes: TequilaRuntimeItem[];
+}
+
+function tqInputPath() {
+  const el = document.getElementById("input-tq-path") as HTMLInputElement | null;
+  return el ? el.value.trim() : "";
+}
+
+async function refreshTequilaStatus() {
+  const badge = document.getElementById("st-tq-mode");
+  if (!badge) return;
+  try {
+    const st = await invoke<TequilaStatusDto>("tequila_get_status", { target: tqInputPath() });
+    if (!st.found) {
+      setBadge("st-tq-mode", "未检测到 Tequila", "b-dim");
+      document.getElementById("tq-core-info")!.textContent = "未自动找到含 tequila.exe 的目录，请点「浏览…」选择 Tequila 文件夹。";
+      document.getElementById("tq-rt-summary")!.textContent = "选择 Tequila 目录后即可检查运行库状态。";
+      document.getElementById("tq-rt-list")!.innerHTML = "";
+      return;
+    }
+    const pathEl = document.getElementById("input-tq-path") as HTMLInputElement;
+    if (!pathEl.value.trim()) pathEl.value = st.dir;
+    document.getElementById("tq-core-info")!.textContent =
+      `目录：${st.dir}\n当前启动器核心：${st.larpExe || "未配置"}（${st.activeCore === "zh" ? `中文核心 · 词典${st.zhVersion}` : st.activeCore === "original" ? "原版核心" : "其它路径"}）`;
+    if (st.activeCore === "zh") {
+      setBadge("st-tq-mode", st.zhVersion === "最新" ? "Tequila 中文 F10 已开启" : `中文核心已开启（${st.zhVersion}，可点更新）`, "b-green");
+    } else {
+      setBadge("st-tq-mode", "Tequila 当前为原版核心", "b-dim");
+    }
+
+    const rt = st.runtimes || [];
+    const okCount = rt.filter((r) => r.status === "verified").length;
+    document.getElementById("tq-rt-summary")!.textContent =
+      `已验证 ${okCount} / ${rt.length} 项通过官方哈希（点「一键补齐 / 修复全部」只下载未通过项，全程走国内 OSS 直连）`;
+    document.getElementById("tq-rt-list")!.innerHTML = rt
+      .map((r) => {
+        let stBadge: string;
+        if (r.status === "verified") {
+          stBadge = `<span class="badge b-green">已通过</span>`;
+        } else if (r.status === "missing") {
+          stBadge = `<span class="badge b-dim">缺失 ${r.missing.length} 项</span>`;
+        } else {
+          stBadge = `<span class="badge b-pink">哈希不符</span>`;
+        }
+        const btnLabel = r.status === "verified" ? "重装" : r.status === "missing" ? "安装" : "修复";
+        const btnCls = r.status === "verified" ? "btn-dark" : "btn-pink";
+        return `<div class="tq-rt-row" title="${escapeHtml(r.name)}（目录：${escapeHtml(r.folder || ".\\")}）">
+          <span class="tq-rt-name">${escapeHtml(r.name)}</span>
+          <span class="tq-rt-right">${stBadge}<button type="button" class="btn ${btnCls} btn-sm tq-rt-btn" data-rt-id="${escapeHtml(r.id)}">${btnLabel}</button></span>
+        </div>`;
+      })
+      .join("");
+  } catch (e) {
+    appendLog(`读取 Tequila 状态失败: ${e}`);
+  }
+}
+
 async function refreshUtilityStatus() {
+  void refreshTequilaStatus();
   const target = inputVals().target;
   try {
     const st = await invoke<UtilityStatus>("utility_status", { target });
@@ -605,6 +681,36 @@ function bindUtilityActions() {
   const withTarget = () => inputVals().target;
   document.getElementById("btn-f10-on")!.addEventListener("click", () => runUtilCmd("f10_zh_enable", { target: withTarget() }, "btn-f10-on"));
   document.getElementById("btn-f10-off")!.addEventListener("click", () => runUtilCmd("f10_zh_disable", { target: withTarget() }, "btn-f10-off"));
+
+  document.getElementById("btn-tq-browse")!.addEventListener("click", async () => {
+    try {
+      const dir = await invoke<string | null>("pick_folder");
+      if (dir) {
+        (document.getElementById("input-tq-path") as HTMLInputElement).value = dir;
+        await refreshTequilaStatus();
+      }
+    } catch (e) { setStatus(String(e)); }
+  });
+  document.getElementById("btn-tq-refresh")!.addEventListener("click", () => { void refreshTequilaStatus(); });
+  document.getElementById("btn-tq-zh-on")!.addEventListener("click", () => {
+    setLogExpanded(true);
+    void runUtilCmd("tequila_zh_install", { target: tqInputPath(), proxy: inputVals().proxy }, "btn-tq-zh-on");
+  });
+  document.getElementById("btn-tq-zh-off")!.addEventListener("click", () => {
+    void runUtilCmd("tequila_zh_restore", { target: tqInputPath() }, "btn-tq-zh-off");
+  });
+  document.getElementById("btn-tq-rt-all")!.addEventListener("click", () => {
+    setLogExpanded(true);
+    void runUtilCmd("tequila_runtimes_install", { target: tqInputPath(), ids: [], proxy: inputVals().proxy }, "btn-tq-rt-all");
+  });
+  document.getElementById("tq-rt-list")!.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".tq-rt-btn");
+    if (!btn || utilBusy) return;
+    const id = btn.dataset.rtId || "";
+    if (!id) return;
+    setLogExpanded(true);
+    void runUtilCmd("tequila_runtimes_install", { target: tqInputPath(), ids: [id], proxy: inputVals().proxy });
+  });
   document.getElementById("btn-modmee-lock")!.addEventListener("click", () => runUtilCmd("modmee_fix_coexist", { target: withTarget() }, "btn-modmee-lock"));
   document.getElementById("btn-int-on")!.addEventListener("click", () => runUtilCmd("intimacy_set_enabled", { target: withTarget(), enable: true }, "btn-int-on"));
   document.getElementById("btn-int-off")!.addEventListener("click", () => runUtilCmd("intimacy_set_enabled", { target: withTarget(), enable: false }, "btn-int-off"));

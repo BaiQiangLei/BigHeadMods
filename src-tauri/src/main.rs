@@ -6,6 +6,7 @@ mod discover;
 mod engine;
 mod net;
 mod selfupdate;
+mod tequila;
 mod utils;
 
 use config::{
@@ -436,6 +437,10 @@ fn main() {
             utils::open_folder,
             utils::open_url,
             discover::discover_targets,
+            tequila::tequila_get_status,
+            tequila::tequila_zh_install,
+            tequila::tequila_zh_restore,
+            tequila::tequila_runtimes_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BigHeadMods");
