@@ -150,7 +150,6 @@ let currentFilter = "全部";
 let overrideTargetId = "";
 let forceReinstall = false;
 let busy = false;
-let logCollapsed = false;
 
 function setStatus(msg: string) {
   document.getElementById("status-text")!.textContent = msg;
@@ -258,15 +257,56 @@ function renderRows() {
   body.scrollTop = scrollTop;
 }
 
+const logLines: string[] = [];
+const LOG_MAX_LINES = 3000;
+
+function getLogFilter() {
+  const el = document.getElementById("input-log-filter") as HTMLInputElement | null;
+  return el ? el.value.trim().toLowerCase() : "";
+}
+
+function renderLogView() {
+  const box = document.getElementById("log-body");
+  if (!box) return;
+  const f = getLogFilter();
+  const shown = f ? logLines.filter((l) => l.toLowerCase().includes(f)) : logLines;
+  box.innerHTML = "";
+  for (const item of shown) {
+    const div = document.createElement("div");
+    div.className = "log-line";
+    div.textContent = item;
+    box.appendChild(div);
+  }
+  const countEl = document.getElementById("log-count");
+  if (countEl) countEl.textContent = f ? `${shown.length} / ${logLines.length} 条` : `${logLines.length} 条`;
+  if ((document.getElementById("chk-log-autoscroll") as HTMLInputElement | null)?.checked !== false) {
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
 function appendLog(msg: string) {
-  const box = document.getElementById("log-body")!;
   const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  const line = document.createElement("div");
-  line.className = "log-line";
-  line.textContent = `[${time}] ${msg}`;
-  box.appendChild(line);
-  while (box.children.length > 500) box.removeChild(box.firstChild!);
-  box.scrollTop = box.scrollHeight;
+  const text = `[${time}] ${msg}`;
+  logLines.push(text);
+  while (logLines.length > LOG_MAX_LINES) logLines.shift();
+
+  const box = document.getElementById("log-body");
+  if (!box) return;
+  const f = getLogFilter();
+  if (!f || text.toLowerCase().includes(f)) {
+    const line = document.createElement("div");
+    line.className = "log-line";
+    line.textContent = text;
+    box.appendChild(line);
+    while (box.children.length > LOG_MAX_LINES) box.removeChild(box.firstChild!);
+  }
+  const countEl = document.getElementById("log-count");
+  if (countEl) {
+    countEl.textContent = f ? `${box.children.length} / ${logLines.length} 条` : `${logLines.length} 条`;
+  }
+  if ((document.getElementById("chk-log-autoscroll") as HTMLInputElement | null)?.checked !== false) {
+    box.scrollTop = box.scrollHeight;
+  }
 }
 
 function inputVals() {
@@ -357,7 +397,6 @@ async function startInstall() {
   }
 
   await saveSettings();
-  setLogExpanded(true);
   appendLog(`========== 开始安装 ${ids.length} 项 ==========`);
   setStatus("正在安装/更新，请查看日志…");
   setBusy(true);
@@ -406,81 +445,79 @@ async function checkAppUpdate(silent: boolean) {
   }
 }
 
-let lastLogHeight = 136;
-try {
-  const saved = Number(localStorage.getItem("bhm.logHeight"));
-  if (saved >= 60) lastLogHeight = saved;
-} catch {}
-
-function maxLogHeight() {
-  return Math.max(160, Math.min(window.innerHeight - 360, Math.round(window.innerHeight * 0.7)));
-}
-
-function applyLogHeight(h: number, persist = false) {
-  const card = document.getElementById("log-card") as HTMLElement;
-  const clamped = Math.min(maxLogHeight(), Math.max(34, Math.round(h)));
-  if (clamped <= 40) {
-    logCollapsed = true;
-    card.classList.add("collapsed");
-    card.style.height = "34px";
-    document.getElementById("btn-log-toggle")!.textContent = "展开";
-  } else {
-    logCollapsed = false;
-    card.classList.remove("collapsed");
-    card.style.height = `${clamped}px`;
-    lastLogHeight = clamped;
-    document.getElementById("btn-log-toggle")!.textContent = "收起";
-    if (persist) {
-      try { localStorage.setItem("bhm.logHeight", String(clamped)); } catch {}
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
     }
   }
 }
 
-function setLogExpanded(expanded: boolean) {
-  const card = document.getElementById("log-card") as HTMLElement;
-  if (!expanded && !logCollapsed) {
-    const cur = card.getBoundingClientRect().height;
-    if (cur >= 60) lastLogHeight = cur;
-  }
-  applyLogHeight(expanded ? lastLogHeight : 34, true);
-}
-
-function setupLogResize() {
-  applyLogHeight(lastLogHeight);
-  const card = document.getElementById("log-card") as HTMLElement;
-  const head = card.querySelector(".log-head") as HTMLElement;
-
-  head.addEventListener("pointerdown", (e) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = card.getBoundingClientRect().height;
-    const onMove = (ev: PointerEvent) => {
-      applyLogHeight(startH + (startY - ev.clientY));
-    };
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      applyLogHeight(startH + (startY - ev.clientY), true);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+function bindLogPageActions() {
+  document.getElementById("status-text")!.addEventListener("click", () => {
+    switchToTab("logs");
   });
 
-  // 兼容原生右下角 resize 手柄：拖动结束后记住高度
-  let roTimer: number | undefined;
-  const ro = new ResizeObserver(() => {
-    window.clearTimeout(roTimer);
-    roTimer = window.setTimeout(() => {
-      if (logCollapsed) return;
-      const h = card.getBoundingClientRect().height;
-      if (h >= 60 && Math.abs(h - lastLogHeight) > 1) {
-        lastLogHeight = h;
-        try { localStorage.setItem("bhm.logHeight", String(Math.round(h))); } catch {}
-      }
-    }, 150);
+  document.getElementById("input-log-filter")!.addEventListener("input", () => {
+    renderLogView();
   });
-  ro.observe(card);
+
+  document.getElementById("chk-log-autoscroll")!.addEventListener("change", (e) => {
+    if ((e.target as HTMLInputElement).checked) {
+      const box = document.getElementById("log-body")!;
+      box.scrollTop = box.scrollHeight;
+    }
+  });
+
+  document.getElementById("btn-log-copy-all")!.addEventListener("click", async () => {
+    const f = getLogFilter();
+    const lines = f ? logLines.filter((l) => l.toLowerCase().includes(f)) : logLines;
+    if (lines.length === 0) { setStatus("暂无日志可复制"); return; }
+    const ok = await copyTextToClipboard(lines.join("\n"));
+    setStatus(ok
+      ? `已复制${f ? "筛选后的" : "全部"}运行日志（${lines.length} 条）到剪贴板`
+      : "复制失败，请用鼠标选中日志后按 Ctrl+C");
+  });
+
+  document.getElementById("btn-log-copy-sel")!.addEventListener("click", async () => {
+    const sel = window.getSelection();
+    const selText = sel ? sel.toString() : "";
+    if (!selText.trim()) {
+      setStatus("请先在日志区域用鼠标选中一段文字，再点「复制选中」（也可直接按 Ctrl+C）");
+      return;
+    }
+    const ok = await copyTextToClipboard(selText);
+    setStatus(ok ? "已复制选中的日志内容" : "复制失败，请直接按 Ctrl+C");
+  });
+
+  document.getElementById("btn-log-export")!.addEventListener("click", async () => {
+    if (logLines.length === 0) { setStatus("暂无日志可导出"); return; }
+    try {
+      const saved = await invoke<string>("save_log_file", { content: logLines.join("\n") + "\n" });
+      if (saved) setStatus(`日志已导出到：${saved}`);
+    } catch (e) {
+      setStatus(`导出日志失败: ${e}`);
+    }
+  });
+
+  document.getElementById("btn-log-clear")!.addEventListener("click", () => {
+    logLines.length = 0;
+    renderLogView();
+    setStatus("运行日志已清空");
+  });
 }
 
 function setupWindowControls() {
@@ -511,16 +548,20 @@ function setupWindowControls() {
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
+const TAB_IDS = ["mods", "tools", "logs", "help"];
+
+function switchToTab(t: string) {
+  for (const o of TAB_IDS) {
+    document.getElementById(`tab-${o}`)!.classList.toggle("active", o === t);
+    document.getElementById(`view-${o}`)!.classList.toggle("hidden", o !== t);
+  }
+  if (t === "tools") refreshUtilityStatus();
+  if (t === "logs") renderLogView();
+}
+
 function setupTabs() {
-  const tabs = ["mods", "tools", "help"];
-  for (const t of tabs) {
-    document.getElementById(`tab-${t}`)!.addEventListener("click", () => {
-      for (const o of tabs) {
-        document.getElementById(`tab-${o}`)!.classList.toggle("active", o === t);
-        document.getElementById(`view-${o}`)!.classList.toggle("hidden", o !== t);
-      }
-      if (t === "tools") refreshUtilityStatus();
-    });
+  for (const t of TAB_IDS) {
+    document.getElementById(`tab-${t}`)!.addEventListener("click", () => switchToTab(t));
   }
 }
 
@@ -713,8 +754,7 @@ async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: st
   if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = true;
   try {
     if (cmd === "f10_zh_enable") {
-      setLogExpanded(true);
-      setStatus("正在开启中文 F10：优先在线下载匹配版本的成品中文核心（免编译），无预编译包时再尝试本机编译…");
+          setStatus("正在开启中文 F10：优先在线下载匹配版本的成品中文核心（免编译），无预编译包时再尝试本机编译…");
     }
     const msg = await invoke<string>(cmd, args);
     setStatus(msg);
@@ -735,8 +775,7 @@ function bindUtilityActions() {
   document.getElementById("btn-f10-off")!.addEventListener("click", () => runUtilCmd("f10_zh_disable", { target: withTarget() }, "btn-f10-off"));
 
   document.getElementById("btn-tq-zh-on")!.addEventListener("click", () => {
-    setLogExpanded(true);
-    void runUtilCmd("tequila_zh_install", { target: inputVals().target, proxy: inputVals().proxy }, "btn-tq-zh-on");
+      void runUtilCmd("tequila_zh_install", { target: inputVals().target, proxy: inputVals().proxy }, "btn-tq-zh-on");
   });
   document.getElementById("btn-tq-zh-off")!.addEventListener("click", () => {
     void runUtilCmd("tequila_zh_restore", { target: inputVals().target }, "btn-tq-zh-off");
@@ -754,8 +793,7 @@ function bindUtilityActions() {
     } catch (e) { setStatus(String(e)); }
   });
   document.getElementById("btn-rt-install")!.addEventListener("click", () => {
-    setLogExpanded(true);
-    const includeOptional = (document.getElementById("chk-rt-optional") as HTMLInputElement).checked;
+      const includeOptional = (document.getElementById("chk-rt-optional") as HTMLInputElement).checked;
     void runUtilCmd("runtime_install", {
       target: inputVals().target,
       fallbackTarget: "",
@@ -770,8 +808,7 @@ function bindUtilityActions() {
     if (!btn || utilBusy) return;
     const id = btn.dataset.rtId || "";
     if (!id) return;
-    setLogExpanded(true);
-    void runUtilCmd("runtime_install", {
+      void runUtilCmd("runtime_install", {
       target: inputVals().target,
       fallbackTarget: "",
       ids: [id],
@@ -1007,8 +1044,7 @@ function setupUiEvents() {
       return;
     }
     await saveSettings();
-    setLogExpanded(true);
-    appendLog(`========== 开始卸载 ${ids.length} 项（${ids.join(", ")}） ==========`);
+      appendLog(`========== 开始卸载 ${ids.length} 项（${ids.join(", ")}） ==========`);
     setStatus("正在卸载，请查看日志…");
     setBusy(true);
     try {
@@ -1029,8 +1065,7 @@ function setupUiEvents() {
     const btn = document.getElementById("btn-app-update") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "正在下载更新…";
-    setLogExpanded(true);
-    setStatus("正在下载并校验新版本，完成后会自动重启…");
+      setStatus("正在下载并校验新版本，完成后会自动重启…");
     try {
       await invoke("apply_app_update");
     } catch (e) {
@@ -1041,7 +1076,6 @@ function setupUiEvents() {
     }
   });
 
-  setupLogResize();
 
   document.getElementById("btn-qq-group")!.addEventListener("click", async () => {
     const qq = "1132587908";
@@ -1063,10 +1097,6 @@ function setupUiEvents() {
     appendLog(`QQ 群号：${qq}${ok ? "（已复制）" : ""}`);
   });
 
-  document.getElementById("btn-log-clear")!.addEventListener("click", () => {
-    document.getElementById("log-body")!.innerHTML = "";
-  });
-  document.getElementById("btn-log-toggle")!.addEventListener("click", () => setLogExpanded(logCollapsed));
 }
 
 async function setupBackendListeners() {
@@ -1112,6 +1142,7 @@ async function init() {
   setupTabs();
   setupUiEvents();
   bindUtilityActions();
+  bindLogPageActions();
   await setupBackendListeners();
 
   try {

@@ -263,6 +263,23 @@ fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
+fn save_log_file(app: AppHandle, content: String) -> Result<String, String> {
+    let Some(f) = app
+        .dialog()
+        .file()
+        .add_filter("文本文件", &["txt"])
+        .set_file_name("BigHeadMods-运行日志.txt")
+        .blocking_save_file()
+    else {
+        return Ok(String::new());
+    };
+    let raw = f.to_string();
+    let target = if raw.to_lowercase().ends_with(".txt") { raw } else { format!("{raw}.txt") };
+    std::fs::write(&target, content).map_err(|e| format!("写入日志文件失败: {e}"))?;
+    Ok(target)
+}
+
+#[tauri::command]
 fn pick_zip_file(app: AppHandle) -> Option<String> {
     app.dialog()
         .file()
@@ -424,6 +441,7 @@ fn main() {
             query_online,
             pick_folder,
             pick_zip_file,
+            save_log_file,
             set_override,
             clear_overrides,
             start_install,

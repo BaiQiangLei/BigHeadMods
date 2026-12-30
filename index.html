@@ -16,6 +16,7 @@
           <button class="nav-btn active" data-tab="mods" id="tab-mods">模组管理</button>
           <button class="nav-btn" data-tab="tools" id="tab-tools">实用功能</button>
           <button class="nav-btn" data-tab="help" id="tab-help">使用说明</button>
+          <button class="nav-btn" data-tab="logs" id="tab-logs">运行日志</button>
         </nav>
         <div class="win-ctrl">
           <button class="win-btn" id="btn-min" title="最小化" aria-label="最小化">
@@ -79,16 +80,6 @@
           <div class="list-body" id="list-body"></div>
         </section>
 
-        <section class="log-card" id="log-card">
-          <div class="log-head" title="按住拖动可拉大 / 缩小日志框，也可拖动右下角">
-            <span>安装 / 运行日志 <em class="log-tip">按住此处拖动可拉大</em></span>
-            <div class="log-head-right">
-              <button class="log-link" id="btn-log-clear">清空</button>
-              <button class="log-link" id="btn-log-toggle">收起</button>
-            </div>
-          </div>
-          <div class="log-body" id="log-body"></div>
-        </section>
       </main>
 
       <main id="view-tools" class="view hidden">
@@ -204,6 +195,28 @@
         </div>
       </main>
 
+      <main id="view-logs" class="view hidden">
+        <section class="log-page-card">
+          <div class="log-toolbar">
+            <div class="log-toolbar-left">
+              <span class="log-page-title">运行日志</span>
+              <span class="badge b-dim" id="log-count">0 条</span>
+            </div>
+            <input id="input-log-filter" class="input log-filter-input" placeholder="筛选关键词（不区分大小写）…" />
+            <label class="log-check-label" title="新日志产生时自动滚动到最底部">
+              <input type="checkbox" id="chk-log-autoscroll" checked /> 自动滚动
+            </label>
+            <div class="log-toolbar-btns">
+              <button class="btn btn-dark btn-sm" id="btn-log-copy-sel" title="复制鼠标选中的日志文字（也可直接按 Ctrl+C）">复制选中</button>
+              <button class="btn btn-pink btn-sm" id="btn-log-copy-all">复制全部</button>
+              <button class="btn btn-dark btn-sm" id="btn-log-export">导出日志…</button>
+              <button class="btn btn-dark btn-sm" id="btn-log-clear">清空</button>
+            </div>
+          </div>
+          <div class="log-body log-page-body" id="log-body" title="支持鼠标拖选文字后按 Ctrl+C 复制"></div>
+        </section>
+      </main>
+
       <main id="view-help" class="view hidden">
         <section class="card help-card">
           <h2>BigHeadMods 使用说明</h2>
@@ -230,10 +243,10 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.3.18</span>
+          <span class="ver-badge" id="ver-badge">v0.3.19</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
-          <span class="status-text" id="status-text">就绪</span>
+          <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
         </div>
         <div class="status-right">
           <button class="btn btn-pink btn-lg" id="btn-install-main">▶ 安装/更新勾选 (0)</button>
