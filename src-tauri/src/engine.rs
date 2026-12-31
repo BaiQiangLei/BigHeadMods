@@ -1093,6 +1093,40 @@ pub fn run_uninstall_sync(
     (ok, failed, summary)
 }
 
+pub fn expand_required_ids(mods: &[Value], ids: &[String], log: &dyn Fn(String)) -> Vec<String> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let by_id: HashMap<String, &Value> = mods
+        .iter()
+        .map(|m| (v_str(m, "id").to_string(), m))
+        .collect();
+    let mut expanded: Vec<String> = Vec::new();
+    for id in ids {
+        if !expanded.contains(id) {
+            expanded.push(id.clone());
+        }
+    }
+    let mut i = 0usize;
+    while i < expanded.len() {
+        let cur = expanded[i].clone();
+        if let Some(m) = by_id.get(&cur) {
+            if let Some(reqs) = m.get("requires").and_then(|r| r.as_array()) {
+                for r in reqs {
+                    if let Some(d) = r.as_str() {
+                        if by_id.contains_key(d) && !expanded.iter().any(|x| x == d) {
+                            log(format!("[依赖] {cur} 需要前置 {d}，自动一并加入安装"));
+                            expanded.push(d.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    expanded
+}
+
 pub fn run_install_sync(
     manifest: &Value,
     target: &Path,
@@ -1104,7 +1138,8 @@ pub fn run_install_sync(
     log: &dyn Fn(String),
 ) -> (usize, usize, String) {
     let mods = order_mods(manifest.get("mods").unwrap_or(&Value::Null));
-    let only: HashSet<String> = ids.iter().cloned().collect();
+    let expanded_ids = expand_required_ids(&mods, ids, log);
+    let only: HashSet<String> = expanded_ids.into_iter().collect();
     let mut state = crate::config::load_state(target);
     let mut ok_count = 0usize;
     let mut failed: Vec<String> = Vec::new();
@@ -1138,6 +1173,80 @@ mod integration_tests {
     fn ps_literal_escapes_quotes() {
         assert_eq!(ps_literal("O'Brien"), "'O''Brien'");
         assert_eq!(ps_literal("C:\\game\\path"), "'C:\\game\\path'");
+    }
+
+    #[test]
+    fn expand_required_ids_adds_transitive_deps_once() {
+        let mods: Vec<Value> = serde_json::from_str(
+            r#"[
+                {"id":"vise"},
+                {"id":"mid","requires":["vise"]},
+                {"id":"top","requires":["mid","vise"]},
+                {"id":"standalone"}
+            ]"#,
+        )
+        .unwrap();
+        let logs = std::cell::RefCell::new(Vec::<String>::new());
+        let log_cb = |m: String| logs.borrow_mut().push(m);
+        let out = expand_required_ids(&mods, &["top".to_string(), "top".to_string()], &log_cb);
+        assert_eq!(out, vec!["top".to_string(), "mid".to_string(), "vise".to_string()]);
+        let out2 = expand_required_ids(&mods, &[], &log_cb);
+        assert!(out2.is_empty(), "empty ids must stay empty (install all semantics)");
+    }
+
+    #[test]
+    fn kerosene_manifest_rules_land_in_plugins_for_vise_bridge() {
+        let zip = Path::new(r"C:\work\GTA5-mods\_kerosene_tmp\larp.zip");
+        if !zip.is_file() {
+            return;
+        }
+        let mf_text = fs::read_to_string(r"C:\work\bighead-mods\manifest.json").unwrap();
+        let mf: Value = serde_json::from_str(&mf_text).unwrap();
+        let entry = mf["mods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| v_str(m, "id") == "kerosene")
+            .expect("kerosene entry in manifest")
+            .clone();
+
+        let dir = std::env::temp_dir().join(format!("bhm-kero-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("vise.ini"), "[vise]\nenable_overlay = false\ntick_hz = 60\n\n[luau]\nmax_scripts = 64\n").unwrap();
+
+        let tmp = dir.join("ex");
+        let exclude: Vec<String> = entry["exclude"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        extract_zip(zip, &tmp, &v_str(&entry, "strip_root"), &exclude, None, &v_str(&entry, "subpath"), &v_str(&entry, "dest_dir")).unwrap();
+        let preserve: HashSet<String> = entry["preserve"].as_array().unwrap().iter().map(|v| norm_rel(v.as_str().unwrap())).collect();
+        write_tree(&tmp, &target, &preserve).unwrap();
+
+        let ini_kv = entry["ini"]["vise.ini"].as_object().unwrap();
+        set_ini(&target.join("vise.ini"), ini_kv);
+        let def_kv = entry["ini_defaults"]["plugins/Kerosene/settings.ini"].as_object().unwrap();
+        set_ini_defaults(&target.join("plugins/Kerosene/settings.ini"), def_kv);
+
+        assert!(target.join("plugins/Kerosene.asi").is_file(), "Kerosene.asi must land in plugins/");
+        assert!(target.join("plugins/Kerosene/locales/zh-CN.ini").is_file(), "zh-CN locale must be present");
+        assert!(!target.join("xinput1_4.dll").exists(), "Kerosene loader must not overwrite VISE xinput1_4.dll");
+        assert!(!target.join("bin").exists(), "zip bin/ folder must not be installed");
+        assert!(!target.join("mods/Kerosene.asi").exists(), "stale mods/Kerosene.asi must not be written");
+        assert!(!target.join("mods/ViceHook.dll").exists(), "upstream ViceHook.dll must not be written to mods/");
+        assert!(!target.join("plugins/ViceHook.dll").exists(), "upstream ViceHook.dll must not be written to plugins/");
+        assert!(!target.join("plugins/Kerosene/update.bat").exists(), "self-updater script must be excluded");
+
+        let vise_ini = fs::read_to_string(target.join("vise.ini")).unwrap();
+        let vise_pos = vise_ini.find("enable_overlay=true").expect("overlay enabled");
+        let luau_pos = vise_ini.find("[luau]").unwrap();
+        assert!(vise_pos < luau_pos, "enable_overlay must stay in [vise] section:\n{vise_ini}");
+
+        let settings = fs::read_to_string(target.join("plugins/Kerosene/settings.ini")).unwrap();
+        assert!(settings.contains("language=zh-CN"), "default Chinese language:\n{settings}");
+        assert!(settings.contains("menu_key=F4"), "default F4 menu key:\n{settings}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
