@@ -21,6 +21,7 @@ interface ModDef {
   type?: string;
   source_name?: string;
   category?: string;
+  framework?: string;
   cover?: string;
   installer_note?: string;
 }
@@ -209,6 +210,7 @@ function rowDisplay(m: ModDef) {
 let searchQuery = "";
 let activeSource = "";
 let activeCategory = "";
+let activePrereq = "";
 let sortBy = "default";
 let modViewMode: "grid" | "list" = (() => {
   try { return localStorage.getItem("bhm.modViewMode") === "list" ? "list" : "grid"; } catch { return "grid"; }
@@ -238,6 +240,30 @@ const MOD_CATEGORY_MAP: Record<string, string> = {
 
 function categoryOf(m: ModDef) {
   return (m.category && m.category.trim()) || MOD_CATEGORY_MAP[m.id] || "其它模组";
+}
+
+type PrereqGroup = "vise" | "vicehook" | "none";
+
+function prereqGroup(m: ModDef): PrereqGroup {
+  const fw = (m.framework || "").trim().toLowerCase();
+  const reqs = (m.requires || []).map((x) => String(x).toLowerCase());
+  if (fw === "vicehook" || reqs.includes("vicehook")) return "vicehook";
+  if (fw === "vise" || m.id === "vise" || reqs.includes("vise")) return "vise";
+  return "none";
+}
+
+const PREREQ_CHOICES = [
+  { value: "", label: "全部前置" },
+  { value: "vise", label: "VISE 前置" },
+  { value: "vicehook", label: "ViceHook 前置" },
+  { value: "none", label: "不需要前置" },
+];
+
+function prereqBadgeInfo(m: ModDef): { label: string; cls: string; tip: string } {
+  const g = prereqGroup(m);
+  if (g === "vicehook") return { label: "ViceHook", cls: "pq-vh", tip: "ViceHook 系模组（本工具通过 VISE 兼容桥加载，可一键安装）" };
+  if (g === "vise") return { label: m.id === "vise" ? "VISE" : "需 VISE", cls: "pq-vise", tip: "前置框架：VISE" };
+  return { label: "免前置", cls: "pq-none", tip: "不需要 VISE 或 ViceHook 前置框架" };
 }
 
 function modThemeIdx(id: string) {
@@ -361,8 +387,10 @@ function visibleRows() {
     if (currentFilter === "已安装" && r.loc === "未安装") return false;
     if (activeSource && modSourceLabel(r) !== activeSource) return false;
     if (activeCategory && categoryOf(r) !== activeCategory) return false;
+    if (activePrereq && prereqGroup(r) !== activePrereq) return false;
     if (q) {
-      const hay = `${r.name || ""} ${r.id} ${r.desc || ""} ${categoryOf(r)} ${modSourceLabel(r)}`.toLowerCase();
+      const pqExtra = prereqGroup(r) === "none" ? "不需要前置 免前置 无前置" : prereqGroup(r);
+      const hay = `${r.name || ""} ${r.id} ${r.desc || ""} ${categoryOf(r)} ${modSourceLabel(r)} ${(r as ModDef).framework || ""} ${prereqBadgeInfo(r).label} ${pqExtra}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -391,6 +419,10 @@ const SORT_CHOICES = [
 
 function renderNiceDropMenus() {
   const cats = catChoiceList();
+  const prereqMenu = document.getElementById("ndrop-prereq-menu")!;
+  prereqMenu.innerHTML = PREREQ_CHOICES.map((c) => `<button type="button" class="ndrop-item ${c.value === activePrereq ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === activePrereq ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
+  document.getElementById("ndrop-prereq-label")!.textContent = PREREQ_CHOICES.find((c) => c.value === activePrereq)?.label || "全部前置";
+
   if (activeCategory && !cats.some((c) => c.value === activeCategory)) activeCategory = "";
   const catMenu = document.getElementById("ndrop-cat-menu")!;
   catMenu.innerHTML = cats.map((c) => `<button type="button" class="ndrop-item ${c.value === activeCategory ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === activeCategory ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
@@ -402,7 +434,7 @@ function renderNiceDropMenus() {
 }
 
 function closeAllNiceDrops() {
-  for (const id of ["ndrop-cat", "ndrop-sort"]) {
+  for (const id of ["ndrop-prereq", "ndrop-cat", "ndrop-sort"]) {
     document.getElementById(id)?.classList.remove("open");
     document.getElementById(`${id}-menu`)?.classList.add("hidden");
   }
@@ -450,7 +482,7 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
       <div class="mod-card-body">
         <div class="mod-card-title" title="${escapeHtml(r.name || r.id)}">${escapeHtml(r.name || r.id)}${overrides[r.id] ? " ✓" : ""}</div>
         <div class="mod-card-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
-        <div class="mod-card-tags"><span class="tag-pill">${escapeHtml(srcLabel)}</span><span class="tag-pill">${escapeHtml(cat)}</span></div>
+        <div class="mod-card-tags"><span class="tag-pill">${escapeHtml(srcLabel)}</span><span class="tag-pill">${escapeHtml(cat)}</span><span class="tag-pill pq-pill ${prereqBadgeInfo(m).cls}" title="${escapeHtml(prereqBadgeInfo(m).tip)}">${escapeHtml(prereqBadgeInfo(m).label)}</span></div>
         <div class="mod-card-foot">
           <div class="card-ver-info">
             <span>本地 ${escapeHtml(r.loc)}</span>
@@ -480,7 +512,7 @@ function renderRows() {
         const desc = (r.desc || "").trim() || "—";
         const rowOps = actionBtnHtml(r, "row");
         return `<div class="${cls}" data-id="${r.id}">
-          <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
+          <div class="cell-name" title="${escapeHtml(name)}">${name}<span class="prereq-inline ${prereqBadgeInfo(r).cls}" title="${escapeHtml(prereqBadgeInfo(r).tip)}">${escapeHtml(prereqBadgeInfo(r).label)}</span></div>
           <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
           <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
           <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
@@ -1490,6 +1522,7 @@ function fillDetailDrawer(id: string) {
   document.getElementById("dd-desc")!.textContent = (m.desc || "暂无介绍").trim();
 
   const extra: string[] = [];
+  extra.push(`前置分类：${escapeHtml(prereqBadgeInfo(m).label === "免前置" ? "不需要前置框架" : prereqBadgeInfo(m).label === "ViceHook" ? "ViceHook 前置" : "VISE 前置")}`);
   if (m.requires && m.requires.length > 0) {
     const reqNames = m.requires.map((rid) => modDefs.find((x) => x.id === rid)?.name || rid);
     extra.push(`前置依赖：${escapeHtml(reqNames.join("、"))}`);
@@ -1613,7 +1646,7 @@ function bindMarketActions() {
     searchQuery = (e.target as HTMLInputElement).value;
     renderRows();
   });
-  for (const id of ["ndrop-cat", "ndrop-sort"]) {
+  for (const id of ["ndrop-prereq", "ndrop-cat", "ndrop-sort"]) {
     document.getElementById(`${id}-btn`)!.addEventListener("click", (e) => {
       e.stopPropagation();
       const isOpen = !document.getElementById(`${id}-menu`)!.classList.contains("hidden");
@@ -1628,7 +1661,8 @@ function bindMarketActions() {
       e.stopPropagation();
       const item = (e.target as HTMLElement).closest<HTMLButtonElement>(".ndrop-item");
       if (!item) return;
-      if (id === "ndrop-cat") activeCategory = item.dataset.val || "";
+      if (id === "ndrop-prereq") activePrereq = item.dataset.val || "";
+      else if (id === "ndrop-cat") activeCategory = item.dataset.val || "";
       else sortBy = item.dataset.val || "default";
       closeAllNiceDrops();
       renderRows();

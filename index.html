@@ -65,6 +65,13 @@
               <button class="seg-btn filter-btn" data-filter="可更新">版本更新</button>
             </div>
             <div class="market-selects">
+              <div class="ndrop" id="ndrop-prereq" title="按前置框架筛选：VISE 前置 / ViceHook 前置 / 不需要前置">
+                <button type="button" class="ndrop-btn" id="ndrop-prereq-btn">
+                  <span id="ndrop-prereq-label">全部前置</span>
+                  <svg class="ndrop-chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+                </button>
+                <div class="ndrop-menu hidden" id="ndrop-prereq-menu"></div>
+              </div>
               <div class="ndrop" id="ndrop-cat">
                 <button type="button" class="ndrop-btn" id="ndrop-cat-btn">
                   <span id="ndrop-cat-label">所有分类</span>
@@ -295,7 +302,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.11</span>
+          <span class="ver-badge" id="ver-badge">v0.4.12</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
