@@ -557,6 +557,153 @@ fn pick_zip_file(app: AppHandle) -> Option<String> {
         .map(|f| f.to_string())
 }
 
+fn image_mime_from_bytes(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("image/png")
+    } else if b.starts_with(&[0xFF, 0xD8]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if b.starts_with(b"BM") {
+        Some("image/bmp")
+    } else {
+        None
+    }
+}
+
+fn image_file_to_data_url(p: &Path) -> Option<String> {
+    let bytes = std::fs::read(p).ok()?;
+    if bytes.len() < 32 || bytes.len() > 12 * 1024 * 1024 {
+        return None;
+    }
+    let mime = image_mime_from_bytes(&bytes)?;
+    Some(format!("data:{mime};base64,{}", base64_encode(&bytes)))
+}
+
+fn milk_tea_custom_path() -> PathBuf {
+    config::config_dir().join("milktea-qr-custom.img")
+}
+
+fn embedded_milk_tea_url() -> String {
+    let bytes = include_bytes!("../assets/wechat-pay-qr.jpg");
+    format!("data:image/jpeg;base64,{}", base64_encode(bytes))
+}
+
+fn milk_tea_payload(qr: Option<String>, source: &str, mt: &Value) -> Value {
+    json!({
+        "qr": qr,
+        "source": source,
+        "text": v_str(mt, "text"),
+        "url": v_str(mt, "url"),
+    })
+}
+
+#[tauri::command]
+async fn get_milk_tea_qr(state: State<'_, Arc<Shared>>, proxy: String) -> Result<Value, String> {
+    let sh = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let cfg_dir = config::config_dir();
+        let mt = sh
+            .manifest
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|m| m.get("milk_tea").cloned())
+            .unwrap_or(Value::Null);
+
+        if let Some(url) = image_file_to_data_url(&milk_tea_custom_path()) {
+            return Ok(milk_tea_payload(Some(url), "custom", &mt));
+        }
+
+        if let Ok(cur) = std::env::current_exe() {
+            if let Some(dir) = cur.parent() {
+                for name in ["milktea-qr.png", "milktea-qr.jpg", "milktea-qr.jpeg"] {
+                    if let Some(url) = image_file_to_data_url(&dir.join(name)) {
+                        return Ok(milk_tea_payload(Some(url), "local", &mt));
+                    }
+                }
+            }
+        }
+
+        let qr_url = v_str(&mt, "qr_url").trim().to_string();
+        if !qr_url.is_empty() {
+            if qr_url.starts_with("https://") || qr_url.starts_with("http://") {
+                use sha2::Digest;
+                let mut h = sha2::Sha256::new();
+                h.update(qr_url.as_bytes());
+                let tag = hex::encode(h.finalize())[..12].to_string();
+                let cache = cfg_dir.join(format!("milktea-remote-{tag}.img"));
+                if !cache.is_file() {
+                    if let Ok(client) = net::blocking_client(&proxy) {
+                        let log = |_: String| {};
+                        if net::download_to_file(&client, &qr_url, &cache, "收款码", &log).is_err() {
+                            let _ = std::fs::remove_file(&cache);
+                        }
+                    }
+                }
+                if let Some(url) = image_file_to_data_url(&cache) {
+                    return Ok(milk_tea_payload(Some(url), "manifest", &mt));
+                }
+                let _ = std::fs::remove_file(&cache);
+                if let Ok(client) = net::blocking_client(&proxy) {
+                    let log = |_: String| {};
+                    if net::download_to_file(&client, &qr_url, &cache, "收款码", &log).is_ok() {
+                        if let Some(url) = image_file_to_data_url(&cache) {
+                            return Ok(milk_tea_payload(Some(url), "manifest", &mt));
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(&cache);
+            } else {
+                let p = PathBuf::from(&qr_url);
+                let full = if p.is_absolute() {
+                    p
+                } else {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|c| c.parent().map(|d| d.to_path_buf()))
+                        .unwrap_or_default()
+                        .join(p)
+                };
+                if let Some(url) = image_file_to_data_url(&full) {
+                    return Ok(milk_tea_payload(Some(url), "manifest", &mt));
+                }
+            }
+        }
+        Ok(milk_tea_payload(Some(embedded_milk_tea_url()), "default", &mt))
+    })
+    .await
+    .map_err(|e| format!("收款码加载异常: {e}"))?
+}
+
+#[tauri::command]
+async fn pick_milk_tea_qr(app: AppHandle) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let Some(f) = app
+            .dialog()
+            .file()
+            .add_filter("收款码图片", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .blocking_pick_file()
+        else {
+            return Ok(Value::Null);
+        };
+        let src = PathBuf::from(f.to_string());
+        let data_url = image_file_to_data_url(&src)
+            .ok_or_else(|| "所选文件不是有效的图片（支持 PNG/JPG/WEBP/GIF/BMP，且不超过 12MB）".to_string())?;
+        std::fs::copy(&src, milk_tea_custom_path()).map_err(|e| format!("保存收款码图片失败: {e}"))?;
+        Ok(json!({ "qr": data_url, "source": "custom" }))
+    })
+    .await
+    .map_err(|e| format!("选择收款码任务异常: {e}"))?
+}
+
+#[tauri::command]
+fn clear_milk_tea_qr() {
+    let _ = std::fs::remove_file(milk_tea_custom_path());
+}
+
 #[tauri::command]
 fn set_override(state: State<'_, Arc<Shared>>, id: String, path: String) -> Result<Value, String> {
     let mut c = state.cfg.lock().unwrap();
@@ -732,6 +879,9 @@ fn main() {
             query_online,
             pick_folder,
             pick_zip_file,
+            get_milk_tea_qr,
+            pick_milk_tea_qr,
+            clear_milk_tea_qr,
             save_log_file,
             set_override,
             clear_overrides,

@@ -889,6 +889,94 @@ function bindLogPageActions() {
   });
 }
 
+type MilkTeaInfo = { qr: string | null; source: string; text?: string; url?: string };
+
+function setupMilkTeaModal() {
+  const modal = document.getElementById("milktea-modal")!;
+  const img = document.getElementById("mt-qr-img") as HTMLImageElement;
+  const empty = document.getElementById("mt-qr-empty")!;
+  const loading = document.getElementById("mt-qr-loading")!;
+  const tip = document.getElementById("mt-source-tip")!;
+  const resetBtn = document.getElementById("btn-mt-reset") as HTMLButtonElement;
+  const linkBtn = document.getElementById("btn-mt-link") as HTMLButtonElement;
+  let mtLinkUrl = "";
+
+  const close = () => modal.classList.add("hidden");
+
+  function applyInfo(info: MilkTeaInfo) {
+    loading.classList.add("hidden");
+    if (info.qr) {
+      img.src = info.qr;
+      img.classList.remove("hidden");
+      empty.classList.add("hidden");
+    } else {
+      img.removeAttribute("src");
+      img.classList.add("hidden");
+      empty.classList.remove("hidden");
+    }
+    const customText = (info.text || "").trim();
+    tip.textContent = customText || (info.source === "custom"
+      ? "当前为本机自定义收款码（微信 / 支付宝扫码均可）"
+      : info.source === "local"
+        ? "当前读取自工具同目录 milktea-qr 图片"
+        : "微信扫一扫，请作者喝杯奶茶～");
+    resetBtn.classList.toggle("hidden", info.source !== "custom");
+    mtLinkUrl = (info.url || "").trim();
+    linkBtn.classList.toggle("hidden", !mtLinkUrl);
+  }
+
+  async function loadQr() {
+    loading.classList.remove("hidden");
+    try {
+      const info = await invoke<MilkTeaInfo>("get_milk_tea_qr", { proxy: inputVals().proxy });
+      applyInfo(info);
+    } catch (e) {
+      loading.classList.add("hidden");
+      img.classList.add("hidden");
+      empty.classList.remove("hidden");
+      tip.textContent = `收款码加载失败：${String(e)}`;
+    }
+  }
+
+  document.getElementById("btn-milk-tea")!.addEventListener("click", () => {
+    modal.classList.remove("hidden");
+    void loadQr();
+  });
+  document.getElementById("btn-mt-close")!.addEventListener("click", close);
+  document.getElementById("btn-mt-close2")!.addEventListener("click", close);
+  modal.addEventListener("mousedown", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+  });
+
+  document.getElementById("btn-mt-pick")!.addEventListener("click", async () => {
+    try {
+      const r = await invoke<{ qr?: string; source?: string } | null>("pick_milk_tea_qr");
+      if (r && r.qr) {
+        applyInfo({ qr: r.qr, source: r.source || "custom" });
+        setStatus("已设置本机自定义收款码");
+      }
+    } catch (e) {
+      setStatus(`设置收款码失败: ${e}`);
+    }
+  });
+
+  resetBtn.addEventListener("click", async () => {
+    try {
+      await invoke("clear_milk_tea_qr");
+      await loadQr();
+      setStatus("已恢复默认收款码");
+    } catch (e) {
+      setStatus(`恢复默认收款码失败: ${e}`);
+    }
+  });
+
+  linkBtn.addEventListener("click", () => {
+    if (!mtLinkUrl) return;
+    invoke("open_url", { url: mtLinkUrl }).catch((e) => setStatus(`打开链接失败: ${e}`));
+  });
+}
+
 function setupWindowControls() {
   document.getElementById("btn-min")!.addEventListener("click", () => win.minimize());
   document.getElementById("btn-max")!.addEventListener("click", () => win.toggleMaximize());
@@ -1926,6 +2014,7 @@ async function init() {
   logoImg.style.display = "block";
 
   setupWindowControls();
+  setupMilkTeaModal();
   setupTabs();
   setupUiEvents();
   bindUtilityActions();

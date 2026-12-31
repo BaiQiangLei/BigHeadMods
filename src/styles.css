@@ -128,6 +128,42 @@ html, body {
   margin-right: -2px;
 }
 
+.milk-tea-btn {
+  margin-left: auto;
+  margin-right: 14px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 228, 200, 0.75);
+  background: linear-gradient(135deg, #ffe2b8 0%, #ffb5d3 52%, #ff75ae 100%);
+  color: #461432;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  box-shadow: 0 4px 18px rgba(247, 91, 158, 0.28);
+  transition: transform 0.15s, filter 0.15s, box-shadow 0.15s;
+}
+
+.milk-tea-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 22px rgba(247, 91, 158, 0.44);
+}
+
+.milk-tea-btn:active {
+  transform: translateY(0);
+}
+
+.milk-tea-btn svg {
+  flex: 0 0 auto;
+  display: block;
+}
+
 .win-btn {
   width: 32px;
   height: 30px;
@@ -2551,4 +2587,113 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+
+/* 请我喝杯奶茶弹窗 */
+.milktea-card {
+  width: 370px;
+  align-items: center;
+  text-align: center;
+}
+
+.milktea-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.milktea-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.mt-x {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.mt-x:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.mt-qr-box {
+  width: 256px;
+  height: 256px;
+  background: #ffffff;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), 0 0 0 4px rgba(247, 91, 158, 0.16);
+  position: relative;
+}
+
+#mt-qr-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.mt-qr-empty {
+  color: #7a5560;
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-line;
+  padding: 14px;
+  text-align: center;
+}
+
+.mt-qr-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  color: #b0486f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mt-source-tip {
+  font-size: 12.5px;
+  color: var(--muted);
+  min-height: 18px;
+}
+
+.milktea-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 2px;
+}
+
+.milktea-actions .btn {
+  width: 100%;
+}
+
+@media (max-width: 1120px) {
+  .milk-tea-btn {
+    padding: 0 12px 0 8px;
+    margin-right: 10px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  .nav-btn {
+    padding: 8px 16px;
+  }
 }
