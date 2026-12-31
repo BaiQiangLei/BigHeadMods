@@ -137,26 +137,25 @@ html, body {
   gap: 7px;
   padding: 0 16px 0 10px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 228, 200, 0.75);
-  background: linear-gradient(135deg, #ffe2b8 0%, #ffb5d3 52%, #ff75ae 100%);
-  color: #461432;
+  border: 1px solid rgba(232, 184, 170, 0.26);
+  background: linear-gradient(135deg, rgba(112, 74, 98, 0.72) 0%, rgba(88, 55, 82, 0.78) 100%);
+  color: #eed6cb;
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.3px;
   cursor: pointer;
-  box-shadow: 0 4px 18px rgba(247, 91, 158, 0.28);
-  transition: transform 0.15s, filter 0.15s, box-shadow 0.15s;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .milk-tea-btn:hover {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 22px rgba(247, 91, 158, 0.44);
+  background: linear-gradient(135deg, rgba(130, 88, 114, 0.82) 0%, rgba(104, 64, 96, 0.86) 100%);
+  border-color: rgba(232, 184, 170, 0.4);
 }
 
 .milk-tea-btn:active {
-  transform: translateY(0);
+  background: linear-gradient(135deg, rgba(100, 64, 88, 0.85) 0%, rgba(80, 50, 74, 0.9) 100%);
 }
 
 .milk-tea-btn svg {
@@ -2674,17 +2673,7 @@ html, body {
   min-height: 18px;
 }
 
-.milktea-actions {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 2px;
-}
 
-.milktea-actions .btn {
-  width: 100%;
-}
 
 @media (max-width: 1120px) {
   .milk-tea-btn {
