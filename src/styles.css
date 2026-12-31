@@ -2420,3 +2420,50 @@ html, body {
 .market-src-btns {
   margin-left: 6px;
 }
+
+/* 安装/卸载按钮加载圈与锁定态 */
+.btn-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  animation: btnSpin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes btnSpin {
+  to { transform: rotate(360deg); }
+}
+
+.mod-card .btn.card-install-btn.is-loading,
+.row-op-btn.is-loading {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #1c142b !important;
+  color: #ffffff !important;
+  opacity: 1 !important;
+  cursor: progress !important;
+  white-space: nowrap;
+}
+
+.mod-card .btn.card-install-btn.btn-locked:disabled,
+.row-op-btn.btn-locked:disabled {
+  opacity: 0.38 !important;
+  cursor: not-allowed !important;
+}
+
+#btn-install-main:disabled {
+  cursor: not-allowed !important;
+  opacity: 0.65;
+}
+
+#btn-install-main:not(:disabled) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}

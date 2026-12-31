@@ -155,6 +155,8 @@ let currentFilter = "全部";
 let overrideTargetId = "";
 let forceReinstall = false;
 let busy = false;
+let busyKind: "install" | "uninstall" | null = null;
+let activeTaskIds: string[] = [];
 
 function setStatus(msg: string) {
   document.getElementById("status-text")!.textContent = msg;
@@ -291,7 +293,54 @@ function updateInstallBtn() {
   if (!btn) return;
   const n = updatableIds().length;
   btn.disabled = busy || n === 0;
-  btn.textContent = busy ? "更新中…" : n > 0 ? `一键更新 (${n})` : "全部已是最新";
+  if (busy) {
+    btn.innerHTML = `<span class="btn-spinner"></span><span>${busyKind === "uninstall" ? "卸载中…" : "安装更新中…"}</span>`;
+  } else {
+    btn.textContent = n > 0 ? `一键更新 (${n})` : "全部已是最新";
+  }
+  btn.title = busy ? "有任务正在执行，请稍候" : "只更新有新版本的已安装模组，已是最新的会自动跳过";
+}
+
+function actionBtnHtml(r: ReturnType<typeof rowDisplay>, mode: "card" | "row"): string {
+  const isCard = mode === "card";
+  const baseCls = isCard ? "btn card-install-btn" : "row-op-btn";
+  const attr = (act: string) => isCard
+    ? `data-card-action="${act}" data-id="${escapeHtml(r.id)}"`
+    : `data-row-action="${act}" data-row-id="${escapeHtml(r.id)}"`;
+  const wrapStart = isCard ? `<div class="card-btn-group">` : `<div class="row-ops">`;
+  const wrapEnd = `</div>`;
+
+  if (busy) {
+    const targeted = activeTaskIds.includes(r.id);
+    if (targeted) {
+      const txt = busyKind === "uninstall" ? "卸载中…" : r.loc === "未安装" ? "安装中…" : "更新中…";
+      const btnCls = isCard ? `${baseCls} is-loading` : `${baseCls} is-loading`;
+      return `<button type="button" class="${btnCls}" disabled title="正在处理中，请稍候…"><span class="btn-spinner"></span><span>${txt}</span></button>`;
+    }
+    const lockTitle = utilBusy ? "实用功能正在执行中，模组操作已暂时锁定" : "有模组正在安装或卸载，其余按钮已暂时锁定";
+    const lockAttr = `disabled title="${lockTitle}"`;
+    const lockCls = isCard ? `${baseCls} btn-locked` : `${baseCls} btn-locked`;
+    const inner = r.loc === "未安装"
+      ? `<button type="button" class="${lockCls}" ${attr("install")} ${lockAttr}>安装</button>`
+      : `${r.text === "可更新" ? `<button type="button" class="${lockCls}" ${attr("update")} ${lockAttr}>更新</button>` : ""}<button type="button" class="${lockCls} ${isCard ? "btn-uninstall-sm" : "row-op-un"}" ${attr("uninstall")} ${lockAttr}>卸载</button>`;
+    return isCard && inner.startsWith("<div") === false && (r.loc === "未安装") ? inner : `${wrapStart}${inner}${wrapEnd}`;
+  }
+
+  if (utilBusy) {
+    const lockAttr = `disabled title="实用功能正在执行中，模组操作已暂时锁定"`;
+    return r.loc === "未安装"
+      ? `<button type="button" class="${baseCls} btn-locked" ${attr("install")} ${lockAttr}>安装</button>`
+      : `${wrapStart}${r.text === "可更新" ? `<button type="button" class="${baseCls} btn-locked" ${attr("update")} ${lockAttr}>更新</button>` : ""}<button type="button" class="${baseCls} ${isCard ? "btn-uninstall-sm" : "row-op-un"} btn-locked" ${attr("uninstall")} ${lockAttr}>卸载</button>${wrapEnd}`;
+  }
+
+  if (r.loc === "未安装") {
+    return `<button type="button" class="${isCard ? "btn btn-pink card-install-btn" : "row-op-btn"}" ${attr("install")}>安装</button>`;
+  }
+  const unCls = isCard ? "btn btn-dark card-install-btn btn-uninstall-sm" : "row-op-btn row-op-un";
+  const upBtn = r.text === "可更新"
+    ? `<button type="button" class="${isCard ? "btn btn-pink card-install-btn" : "row-op-btn"}" ${attr("update")}>更新</button>`
+    : "";
+  return `${wrapStart}${upBtn}<button type="button" class="${unCls}" ${attr("uninstall")}>卸载</button>${wrapEnd}`;
 }
 
 async function updateAllOutdated() {
@@ -390,9 +439,7 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const desc = (r.desc || "").trim() || "暂无介绍";
     const dataUrl = m.cover ? coverDataMap[m.cover] : undefined;
     const coverImg = dataUrl ? `<img class="mod-cover-img" src="${dataUrl}" decoding="async" alt="" />` : "";
-    const footBtns = r.loc === "未安装"
-      ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="install" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
-      : `<div class="card-btn-group">${r.text === "可更新" ? `<button type="button" class="btn btn-pink card-install-btn" data-card-action="update" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="btn btn-dark card-install-btn btn-uninstall-sm" data-card-action="uninstall" data-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
+    const footBtns = actionBtnHtml(r, "card");
     return `<div class="mod-card" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
       <div class="mod-cover cover-${theme}">
         ${coverImg}
@@ -431,9 +478,7 @@ function renderRows() {
         const cls = "mod-row";
         const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
         const desc = (r.desc || "").trim() || "—";
-        const rowOps = r.loc === "未安装"
-          ? `<button type="button" class="row-op-btn" data-row-action="install" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>安装</button>`
-          : `<div class="row-ops">${r.text === "可更新" ? `<button type="button" class="row-op-btn" data-row-action="update" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>更新</button>` : ""}<button type="button" class="row-op-btn row-op-un" data-row-action="uninstall" data-row-id="${escapeHtml(r.id)}" ${busy ? "disabled" : ""}>卸载</button></div>`;
+        const rowOps = actionBtnHtml(r, "row");
         return `<div class="${cls}" data-id="${r.id}">
           <div class="cell-name" title="${escapeHtml(name)}">${name}</div>
           <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
@@ -609,8 +654,11 @@ async function startInstallForIds(ids: string[], emptyTip = "没有可安装的 
   }
 
   await saveSettings();
+  busyKind = "install";
+  activeTaskIds = [...ids];
   appendLog(`========== 开始安装 ${ids.length} 项 ==========`);
-  setStatus("正在安装/更新，请查看日志…");
+  const firstName = ids.length === 1 ? (modDefs.find((m) => m.id === ids[0])?.name || ids[0]) : `选中的 ${ids.length} 个模组`;
+  setStatus(`正在安装/更新「${firstName}」，期间操作按钮已暂时锁定…`);
   setBusy(true);
   try {
     await invoke("start_install", { ids, target, proxy, force: forceReinstall });
@@ -623,6 +671,10 @@ async function startInstallForIds(ids: string[], emptyTip = "没有可安装的 
 
 function setBusy(b: boolean) {
   busy = b;
+  if (!b) {
+    busyKind = null;
+    activeTaskIds = [];
+  }
   updateInstallBtn();
   renderRows();
 }
@@ -964,6 +1016,7 @@ let utilBusy = false;
 async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: string) {
   if (utilBusy) return;
   utilBusy = true;
+  renderRows();
   if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = true;
   try {
     if (cmd === "f10_zh_enable") {
@@ -977,6 +1030,7 @@ async function runUtilCmd(cmd: string, args: Record<string, unknown>, btnId?: st
     appendLog(`[实用功能失败] ${e}`);
   } finally {
     utilBusy = false;
+    renderRows();
     if (btnId) (document.getElementById(btnId) as HTMLButtonElement).disabled = false;
     await refreshUtilityStatus();
   }
@@ -1274,7 +1328,9 @@ function setupUiEvents() {
     }
     await saveSettings();
       appendLog(`========== 开始卸载 ${ids.length} 项（${ids.join(", ")}） ==========`);
-    setStatus("正在卸载，请查看日志…");
+    busyKind = "uninstall";
+    activeTaskIds = [...ids];
+    setStatus("正在卸载模组，期间操作按钮已暂时锁定…");
     setBusy(true);
     try {
       await invoke("uninstall_mods", { ids, target, proxy });
@@ -1445,10 +1501,17 @@ function fillDetailDrawer(id: string) {
 
   const installBtn = document.getElementById("btn-dd-install") as HTMLButtonElement;
   const canInstall = r.loc === "未安装" || r.text === "可更新";
-  installBtn.style.display = canInstall ? "" : "none";
-  installBtn.textContent = r.text === "可更新" ? "更新此 Mod" : "安装此 Mod";
-  installBtn.disabled = busy;
-  (document.getElementById("btn-dd-uninstall") as HTMLButtonElement).disabled = r.loc === "未安装" || busy;
+  const ddTargeted = busy && activeTaskIds.includes(m.id);
+  installBtn.style.display = canInstall || ddTargeted ? "" : "none";
+  if (busy) {
+    installBtn.innerHTML = `<span class="btn-spinner"></span><span>${busyKind === "uninstall" ? "卸载中…" : "安装更新中…"}</span>`;
+  } else {
+    installBtn.textContent = r.text === "可更新" ? "更新此 Mod" : "安装此 Mod";
+  }
+  installBtn.disabled = busy || utilBusy;
+  const ddUnBtn = document.getElementById("btn-dd-uninstall") as HTMLButtonElement;
+  ddUnBtn.disabled = r.loc === "未安装" || busy || utilBusy;
+  ddUnBtn.textContent = ddTargeted && busyKind === "uninstall" ? "卸载中…" : "卸载此 Mod";
   (document.getElementById("btn-dd-open-page") as HTMLButtonElement).disabled = !m.project_url;
 }
 
