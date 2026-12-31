@@ -8,6 +8,7 @@ mod net;
 mod runtimes;
 mod selfupdate;
 mod tequila;
+mod telemetry;
 mod utils;
 
 use config::{
@@ -231,6 +232,7 @@ async fn load_manifest(
     if let Some(obj) = manifest.as_object_mut() {
         obj.insert("mods".into(), Value::Array(ordered.clone()));
     }
+    telemetry::maybe_send_startup_heartbeat(&state.cfg, &manifest);
     *state.manifest.lock().unwrap() = Some(manifest);
     *state.base_dir.lock().unwrap() = base_dir.clone();
 
@@ -594,20 +596,24 @@ async fn start_install(
 
     state.busy.store(true, Ordering::SeqCst);
     let app2 = app.clone();
+    let mf_for_report = manifest.clone();
     tauri::async_runtime::spawn(async move {
         let app_log = app2.clone();
         let res = tokio::task::spawn_blocking(move || {
             let log_fn = |msg: String| {
                 let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
             };
-            engine::run_install_sync(&manifest, &target_path, &base_dir, &ids, &overrides, &proxy, force, &log_fn)
+            let out = engine::run_install_sync(&manifest, &target_path, &base_dir, &ids, &overrides, &proxy, force, &log_fn);
+            (out, engine::take_last_run_results())
         })
         .await;
 
-        app2.state::<Arc<Shared>>().busy.store(false, Ordering::SeqCst);
+        let sh = app2.state::<Arc<Shared>>().inner().clone();
+        sh.busy.store(false, Ordering::SeqCst);
         match res {
-            Ok((_ok, _failed_count, summary)) => {
+            Ok(((_ok, _failed_count, summary), run_results)) => {
                 let _ = app2.emit("bhm-done", json!({"message": summary, "error": null}));
+                telemetry::report_run_results(&sh.cfg, &mf_for_report, run_results);
             }
             Err(e) => {
                 let msg = format!("安装任务异常: {e}");
@@ -660,20 +666,24 @@ async fn uninstall_mods(
     let base_dir = state.base_dir.lock().unwrap().clone();
     state.busy.store(true, Ordering::SeqCst);
     let app2 = app.clone();
+    let mf_for_report = manifest.clone();
     tauri::async_runtime::spawn(async move {
         let app_log = app2.clone();
         let res = tokio::task::spawn_blocking(move || {
             let log_fn = |msg: String| {
                 let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
             };
-            engine::run_uninstall_sync(&manifest, &target_path, &base_dir, &ids, &proxy, &log_fn)
+            let out = engine::run_uninstall_sync(&manifest, &target_path, &base_dir, &ids, &proxy, &log_fn);
+            (out, engine::take_last_run_results())
         })
         .await;
 
-        app2.state::<Arc<Shared>>().busy.store(false, Ordering::SeqCst);
+        let sh = app2.state::<Arc<Shared>>().inner().clone();
+        sh.busy.store(false, Ordering::SeqCst);
         match res {
-            Ok((_ok, _failed_count, summary)) => {
+            Ok(((_ok, _failed_count, summary), run_results)) => {
                 let _ = app2.emit("bhm-done", json!({"message": summary, "error": null}));
+                telemetry::report_run_results(&sh.cfg, &mf_for_report, run_results);
             }
             Err(e) => {
                 let msg = format!("卸载任务异常: {e}");
@@ -686,10 +696,12 @@ async fn uninstall_mods(
 }
 
 fn main() {
+    let mut initial_cfg = load_config();
+    telemetry::init_device_id(&mut initial_cfg);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(Shared {
-            cfg: Mutex::new(load_config()),
+            cfg: Mutex::new(initial_cfg),
             manifest: Mutex::new(None),
             source_meta: Mutex::new(HashMap::new()),
             base_dir: Mutex::new(PathBuf::from(".")),

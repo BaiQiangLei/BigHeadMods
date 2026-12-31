@@ -37,6 +37,10 @@ pub struct AppConfig {
     pub overrides: HashMap<String, String>,
     #[serde(default)]
     pub custom_sources: Vec<CustomSource>,
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub last_hb_secs: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

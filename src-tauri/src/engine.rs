@@ -1035,6 +1035,7 @@ pub fn run_uninstall_sync(
     let mut ok = 0usize;
     let mut failed = 0usize;
     let mut failed_names: Vec<String> = Vec::new();
+    let _ = take_last_run_results();
 
     for mid in ordered_mids {
         let Some(entry) = mods.iter().find(|m| v_str(m, "id") == mid) else { continue };
@@ -1051,11 +1052,13 @@ pub fn run_uninstall_sync(
                     save_state_to(target, &state);
                     ok += 1;
                     log(format!("[完成] 已卸载 {mid}"));
+                    push_run_result(&mid, "uninstall", true, "");
                 }
                 Err(e) => {
                     failed += 1;
                     failed_names.push(mid.clone());
                     log(format!("[卸载失败] {mid}: {e}"));
+                    push_run_result(&mid, "uninstall", false, &e);
                 }
             }
             continue;
@@ -1083,6 +1086,7 @@ pub fn run_uninstall_sync(
         save_state_to(target, &state);
         ok += 1;
         log(format!("[完成] 已卸载 {mid}：删除 {removed} 个文件，保留配置/共享/未删项 {kept} 个（配置类文件默认保留）"));
+        push_run_result(&mid, "uninstall", true, "");
     }
 
     let summary = if failed_names.is_empty() {
@@ -1127,6 +1131,18 @@ pub fn expand_required_ids(mods: &[Value], ids: &[String], log: &dyn Fn(String))
     expanded
 }
 
+thread_local! {
+    static LAST_RUN_RESULTS: std::cell::RefCell<Vec<(String, String, bool, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn take_last_run_results() -> Vec<(String, String, bool, String)> {
+    LAST_RUN_RESULTS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+fn push_run_result(id: &str, kind: &str, ok: bool, err: &str) {
+    LAST_RUN_RESULTS.with(|r| r.borrow_mut().push((id.to_string(), kind.to_string(), ok, err.chars().take(200).collect())));
+}
+
 pub fn run_install_sync(
     manifest: &Value,
     target: &Path,
@@ -1143,6 +1159,7 @@ pub fn run_install_sync(
     let mut state = crate::config::load_state(target);
     let mut ok_count = 0usize;
     let mut failed: Vec<String> = Vec::new();
+    let _ = take_last_run_results();
 
     for entry in &mods {
         let mid = v_str(entry, "id");
@@ -1150,10 +1167,14 @@ pub fn run_install_sync(
             continue;
         }
         match install_one(entry, target, &mut state, overrides, base_dir, proxy, force, log) {
-            Ok(()) => ok_count += 1,
+            Ok(()) => {
+                ok_count += 1;
+                push_run_result(mid, "install", true, "");
+            }
             Err(e) => {
                 log(format!("[失败] {mid}: {e}"));
                 failed.push(mid.to_string());
+                push_run_result(mid, "install", false, &e);
             }
         }
     }
