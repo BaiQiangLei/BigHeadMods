@@ -80,7 +80,14 @@ pub fn detect_local_versions(
                 .and_then(|s| s.get("version"))
                 .and_then(|v| v.as_str())
             {
-                if !v.is_empty() {
+                let det_ok = match e.get("detect").and_then(|d| d.as_array()) {
+                    Some(arr) if !arr.is_empty() => arr
+                        .iter()
+                        .filter_map(|x| x.as_str())
+                        .all(|r| target.join(norm_rel(r).replace('/', std::path::MAIN_SEPARATOR_STR)).exists()),
+                    _ => true,
+                };
+                if !v.is_empty() && det_ok {
                     res.insert(mid, v.to_string());
                     continue;
                 }

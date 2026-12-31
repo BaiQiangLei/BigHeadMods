@@ -444,6 +444,37 @@ fn resolve_source(
     Err(format!("{id}: 缺少 url 或 path"))
 }
 
+pub fn entry_has_mode_install(entry: &Value, mode: &str) -> bool {
+    mode == "vicehook"
+        && entry.get("mode_install").and_then(|mi| mi.get(mode)).and_then(|o| o.as_object()).map(|o| !o.is_empty()).unwrap_or(false)
+}
+
+pub fn effective_entry_for_mode(entry: &Value, mode: &str) -> Value {
+    if !entry_has_mode_install(entry, mode) {
+        return entry.clone();
+    }
+    let mut merged = entry.clone();
+    if let Some(mo) = merged.as_object_mut() {
+        if let Some(ov) = entry.get("mode_install").and_then(|mi| mi.get(mode)).and_then(|o| o.as_object()) {
+            for (k, v) in ov {
+                mo.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    merged
+}
+
+fn mode_tag_for(entry: &Value, mode: &str) -> &'static str {
+    if entry_has_mode_install(entry, mode) { "vicehook" } else { "" }
+}
+
+fn apply_mode_to_mods(raw: &Value, mode: &str) -> Value {
+    match raw.as_array() {
+        Some(arr) => Value::Array(arr.iter().map(|m| effective_entry_for_mode(m, mode)).collect()),
+        None => raw.clone(),
+    }
+}
+
 fn install_one(
     orig_entry: &Value,
     target: &Path,
@@ -453,9 +484,12 @@ fn install_one(
     proxy: &str,
     force: bool,
     log: &dyn Fn(String),
+    mode: &str,
 ) -> Result<(), String> {
     let mid = v_str(orig_entry, "id").to_string();
-    let entry0 = crate::config::effective_local_entry(orig_entry, overrides);
+    let entry0_raw = crate::config::effective_local_entry(orig_entry, overrides);
+    let entry0 = effective_entry_for_mode(&entry0_raw, mode);
+    let cur_mode_tag = mode_tag_for(orig_entry, mode);
     let typ = v_str(&entry0, "type").to_string();
     let dl_client = blocking_client(proxy)?;
 
@@ -472,7 +506,8 @@ fn install_one(
     let version = v_str(&entry, "version").to_string();
     let prev_ver = prev.as_ref().and_then(|p| p.get("version")).and_then(|v| v.as_str()).unwrap_or("");
     let prev_type = prev.as_ref().and_then(|p| p.get("type")).and_then(|v| v.as_str()).unwrap_or("");
-    if !force && !version.is_empty() && prev_ver == version && prev_type == typ {
+    let prev_mode_tag = prev.as_ref().and_then(|p| p.get("mode_tag")).and_then(|v| v.as_str()).unwrap_or("");
+    if !force && !version.is_empty() && prev_ver == version && prev_type == typ && prev_mode_tag == cur_mode_tag {
         log(format!("[跳过] {mid} ({version}) 已是最新"));
         return Ok(());
     }
@@ -676,6 +711,7 @@ fn install_one(
             json!({
                 "version": version,
                 "type": typ,
+                "mode_tag": cur_mode_tag,
                 "files": written,
             }),
         );
@@ -1006,8 +1042,10 @@ pub fn run_uninstall_sync(
     ids: &[String],
     proxy: &str,
     log: &dyn Fn(String),
+    framework_mode: &str,
 ) -> (usize, usize, String) {
-    let mods = order_mods(manifest.get("mods").unwrap_or(&Value::Null));
+    let raw_mods = apply_mode_to_mods(manifest.get("mods").unwrap_or(&Value::Null), framework_mode);
+    let mods = order_mods(&raw_mods);
     let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
     let mut state = crate::config::load_state(target);
 
@@ -1152,8 +1190,10 @@ pub fn run_install_sync(
     proxy: &str,
     force: bool,
     log: &dyn Fn(String),
+    framework_mode: &str,
 ) -> (usize, usize, String) {
-    let mods = order_mods(manifest.get("mods").unwrap_or(&Value::Null));
+    let raw_mods = apply_mode_to_mods(manifest.get("mods").unwrap_or(&Value::Null), framework_mode);
+    let mods = order_mods(&raw_mods);
     let expanded_ids = expand_required_ids(&mods, ids, log);
     let only: HashSet<String> = expanded_ids.into_iter().collect();
     let mut state = crate::config::load_state(target);
@@ -1166,7 +1206,7 @@ pub fn run_install_sync(
         if !only.is_empty() && !only.contains(mid) {
             continue;
         }
-        match install_one(entry, target, &mut state, overrides, base_dir, proxy, force, log) {
+        match install_one(entry, target, &mut state, overrides, base_dir, proxy, force, log, framework_mode) {
             Ok(()) => {
                 ok_count += 1;
                 push_run_result(mid, "install", true, "");
@@ -1213,6 +1253,31 @@ mod integration_tests {
         assert_eq!(out, vec!["top".to_string(), "mid".to_string(), "vise".to_string()]);
         let out2 = expand_required_ids(&mods, &[], &log_cb);
         assert!(out2.is_empty(), "empty ids must stay empty (install all semantics)");
+    }
+
+    #[test]
+    fn mode_install_switches_kerosene_prereq_and_paths() {
+        let mf_text = fs::read_to_string(r"C:\work\bighead-mods\manifest.json").unwrap();
+        let mf: Value = serde_json::from_str(&mf_text).unwrap();
+        let raw_mods = mf["mods"].clone();
+
+        // Default (vise) mode: kerosene requires vise and lands in plugins/
+        let vise_mods = order_mods(&apply_mode_to_mods(&raw_mods, "vise"));
+        let ids = vec!["kerosene".to_string()];
+        let exp_v = expand_required_ids(&vise_mods, &ids, &|_| {});
+        assert!(exp_v.contains(&"vise".to_string()) && !exp_v.contains(&"vicehook".to_string()), "vise mode deps: {exp_v:?}");
+        let kero_v = vise_mods.iter().find(|m| v_str(m, "id") == "kerosene").unwrap();
+        assert_eq!(v_str(kero_v, "dest_dir"), "plugins");
+
+        // ViceHook mode: kerosene requires vicehook (NOT vise) and lands in mods/
+        let vh_mods = order_mods(&apply_mode_to_mods(&raw_mods, "vicehook"));
+        let exp_h = expand_required_ids(&vh_mods, &ids, &|_| {});
+        assert!(exp_h.contains(&"vicehook".to_string()) && !exp_h.contains(&"vise".to_string()), "vicehook mode deps: {exp_h:?}");
+        let kero_h = vh_mods.iter().find(|m| v_str(m, "id") == "kerosene").unwrap();
+        assert_eq!(v_str(kero_h, "dest_dir"), "mods");
+        assert_eq!(v_str(kero_h, "subpath"), "mods");
+        assert_eq!(mode_tag_for(&effective_entry_for_mode(kero_h, "vicehook"), "vicehook"), "vicehook");
+        assert_ne!(mode_tag_for(kero_h, "vise"), mode_tag_for(kero_h, "vicehook"), "mode tags must differ so switching modes reinstalls into new folder");
     }
 
     #[test]
@@ -1375,14 +1440,14 @@ mod integration_tests {
         let base_dir = PathBuf::from(r"C:\work\bighead-mods");
         let ids = vec!["visf-port".to_string()];
 
-        let (ok1, fail1, sum1) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", false, &|_| {});
+        let (ok1, fail1, sum1) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", false, &|_| {}, "vise");
         assert_eq!((ok1, fail1), (1, 0), "first install failed: {sum1}");
         assert!(sandbox.join("mods/visf.dll").is_file());
         let ini1 = fs::read_to_string(sandbox.join("mods.ini")).unwrap();
         assert!(ini1.contains("intimacy.enabled"), "fresh mods.ini missing intimacy keys");
 
         fs::write(sandbox.join("mods.ini"), "intimacy.enabled = 0\nother.mod = 7\n").unwrap();
-        let (ok2, fail2, sum2) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", true, &|_| {});
+        let (ok2, fail2, sum2) = run_install_sync(&manifest, &sandbox, &base_dir, &ids, &overrides, "", true, &|_| {}, "vise");
         assert_eq!((ok2, fail2), (1, 0), "reinstall failed: {sum2}");
         let ini2 = fs::read_to_string(sandbox.join("mods.ini")).unwrap();
         assert!(ini2.contains("intimacy.enabled = 0"), "user mods.ini setting overwritten on update: {ini2}");
@@ -1424,6 +1489,7 @@ mod integration_tests {
             proxy,
             true,
             &|m| println!("LOG: {m}"),
+            "vise",
         );
         println!("SUMMARY: {summary}");
         assert_eq!(fail_count, 0, "install had failures");

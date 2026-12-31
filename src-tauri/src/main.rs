@@ -375,6 +375,7 @@ async fn source_test(proxy: String, url: String) -> Result<Value, String> {
 async fn scan_local(
     state: State<'_, Arc<Shared>>,
     target: String,
+    framework_mode: Option<String>,
 ) -> Result<Value, String> {
     let mods = state
         .manifest
@@ -387,13 +388,14 @@ async fn scan_local(
     let base_dir = state.base_dir.lock().unwrap().clone();
 
     let target_path = PathBuf::from(target.trim());
+    let fm = framework_mode.unwrap_or_else(|| "vise".to_string());
     let (local, sources) = tokio::task::spawn_blocking(move || {
         let entries: Vec<Value> = mods
             .as_array()
             .cloned()
             .unwrap_or_default()
             .iter()
-            .map(|e| config::effective_local_entry(e, &overrides))
+            .map(|e| engine::effective_entry_for_mode(&config::effective_local_entry(e, &overrides), &fm))
             .collect();
         let st = config::load_state(&target_path);
         let local_map = if target_path.is_dir() {
@@ -581,6 +583,7 @@ async fn start_install(
     target: String,
     proxy: String,
     force: bool,
+    framework_mode: Option<String>,
 ) -> Result<(), String> {
     if state.busy.load(Ordering::SeqCst) {
         return Err("已有安装任务正在运行，请稍候".to_string());
@@ -597,13 +600,14 @@ async fn start_install(
     state.busy.store(true, Ordering::SeqCst);
     let app2 = app.clone();
     let mf_for_report = manifest.clone();
+    let fm = framework_mode.unwrap_or_else(|| "vise".to_string());
     tauri::async_runtime::spawn(async move {
         let app_log = app2.clone();
         let res = tokio::task::spawn_blocking(move || {
             let log_fn = |msg: String| {
                 let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
             };
-            let out = engine::run_install_sync(&manifest, &target_path, &base_dir, &ids, &overrides, &proxy, force, &log_fn);
+            let out = engine::run_install_sync(&manifest, &target_path, &base_dir, &ids, &overrides, &proxy, force, &log_fn, &fm);
             (out, engine::take_last_run_results())
         })
         .await;
@@ -647,6 +651,7 @@ async fn uninstall_mods(
     ids: Vec<String>,
     target: String,
     proxy: String,
+    framework_mode: Option<String>,
 ) -> Result<(), String> {
     if state.busy.load(Ordering::SeqCst) {
         return Err("已有安装或卸载任务正在执行，请稍候".to_string());
@@ -667,13 +672,14 @@ async fn uninstall_mods(
     state.busy.store(true, Ordering::SeqCst);
     let app2 = app.clone();
     let mf_for_report = manifest.clone();
+    let fm = framework_mode.unwrap_or_else(|| "vise".to_string());
     tauri::async_runtime::spawn(async move {
         let app_log = app2.clone();
         let res = tokio::task::spawn_blocking(move || {
             let log_fn = |msg: String| {
                 let _ = app_log.emit("bhm-event", json!({"kind": "log", "message": msg}));
             };
-            let out = engine::run_uninstall_sync(&manifest, &target_path, &base_dir, &ids, &proxy, &log_fn);
+            let out = engine::run_uninstall_sync(&manifest, &target_path, &base_dir, &ids, &proxy, &log_fn, &fm);
             (out, engine::take_last_run_results())
         })
         .await;

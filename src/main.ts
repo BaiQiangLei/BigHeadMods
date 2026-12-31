@@ -22,6 +22,7 @@ interface ModDef {
   source_name?: string;
   category?: string;
   framework?: string;
+  mode_install?: Record<string, Partial<ModDef>>;
   cover?: string;
   installer_note?: string;
 }
@@ -202,15 +203,19 @@ function computeStatus(m: ModDef): { text: string; cls: string; src: string; loc
   return { text, cls, src, loc, onl };
 }
 
-function rowDisplay(m: ModDef) {
+function rowDisplay(rawM: ModDef) {
+  const m = effectiveForMode(rawM);
   const st = computeStatus(m);
-  return { ...m, ...st, checked: Boolean(checkedMap[m.id]) };
+  return { ...m, ...st, id: rawM.id, name: rawM.name, cover: rawM.cover, project_url: rawM.project_url, checked: Boolean(checkedMap[rawM.id]) };
 }
 
 let searchQuery = "";
 let activeSource = "";
 let activeCategory = "";
-let activePrereq = "";
+let activeFramework: "vise" | "vicehook" = (() => {
+  try { return localStorage.getItem("bhm.frameworkMode") === "vicehook" ? "vicehook" : "vise"; } catch { return "vise"; }
+})();
+let onlyStandalone = false;
 let sortBy = "default";
 let modViewMode: "grid" | "list" = (() => {
   try { return localStorage.getItem("bhm.modViewMode") === "list" ? "list" : "grid"; } catch { return "grid"; }
@@ -242,28 +247,62 @@ function categoryOf(m: ModDef) {
   return (m.category && m.category.trim()) || MOD_CATEGORY_MAP[m.id] || "其它模组";
 }
 
-type PrereqGroup = "vise" | "vicehook" | "none";
+function effectiveForMode(m: ModDef): ModDef {
+  if (activeFramework === "vicehook" && m.mode_install && m.mode_install.vicehook) {
+    return { ...m, ...m.mode_install.vicehook };
+  }
+  return m;
+}
 
-function prereqGroup(m: ModDef): PrereqGroup {
-  const fw = (m.framework || "").trim().toLowerCase();
-  const reqs = (m.requires || []).map((x) => String(x).toLowerCase());
-  if (fw === "vicehook" || reqs.includes("vicehook")) return "vicehook";
-  if (fw === "vise" || m.id === "vise" || reqs.includes("vise")) return "vise";
+function loaderReqOf(rawM: ModDef): "vise" | "vicehook" | "none" {
+  const first = effectiveForMode(rawM);
+  if (first.id === "vise") return "vise";
+  if (first.id === "vicehook") return "vicehook";
+  const visited = new Set<string>([first.id]);
+  let needVise = false;
+  let needVh = false;
+  const walk = (m: ModDef) => {
+    const eff = effectiveForMode(m);
+    for (const r of eff.requires || []) {
+      const rid = String(r).toLowerCase();
+      if (rid === "vise") needVise = true;
+      else if (rid === "vicehook") needVh = true;
+      if (!visited.has(rid)) {
+        visited.add(rid);
+        const target = modDefs.find((d) => d.id === rid);
+        if (target) {
+          if (target.id === "vise") needVise = true;
+          if (target.id === "vicehook") needVh = true;
+          walk(target);
+        }
+      }
+    }
+  };
+  walk(first);
+  if (needVise && needVh) return activeFramework === "vicehook" ? "vicehook" : "vise";
+  if (needVise) return "vise";
+  if (needVh) return "vicehook";
   return "none";
 }
 
-const PREREQ_CHOICES = [
-  { value: "", label: "全部前置" },
-  { value: "vise", label: "VISE 前置" },
-  { value: "vicehook", label: "ViceHook 前置" },
-  { value: "none", label: "不需要前置" },
-];
-
 function prereqBadgeInfo(m: ModDef): { label: string; cls: string; tip: string } {
-  const g = prereqGroup(m);
-  if (g === "vicehook") return { label: "ViceHook", cls: "pq-vh", tip: "ViceHook 系模组（本工具通过 VISE 兼容桥加载，可一键安装）" };
-  if (g === "vise") return { label: m.id === "vise" ? "VISE" : "需 VISE", cls: "pq-vise", tip: "前置框架：VISE" };
-  return { label: "免前置", cls: "pq-none", tip: "不需要 VISE 或 ViceHook 前置框架" };
+  const g = loaderReqOf(m);
+  if (g === "vicehook") {
+    return { label: m.id === "vicehook" ? "ViceHook" : "需 ViceHook", cls: "pq-vh", tip: "当前前置模式：ViceHook（装到 mods/，需开启启动器 Native mods）" };
+  }
+  if (g === "vise") {
+    return { label: m.id === "vise" ? "VISE" : "需 VISE", cls: "pq-vise", tip: "当前前置模式：VISE" };
+  }
+  return { label: "独立模组", cls: "pq-none", tip: "独立模组：不需要 VISE 或 ViceHook 前置框架" };
+}
+
+function renderFrameworkButtons() {
+  document.querySelectorAll<HTMLButtonElement>(".fw-mode-btn").forEach((b) => {
+    const sel = b.dataset.fw === activeFramework;
+    b.classList.toggle("active", sel && !onlyStandalone);
+    b.classList.toggle("fw-retained", sel && onlyStandalone);
+  });
+  document.getElementById("btn-fw-standalone")?.classList.toggle("active", onlyStandalone);
 }
 
 function modThemeIdx(id: string) {
@@ -387,10 +426,17 @@ function visibleRows() {
     if (currentFilter === "已安装" && r.loc === "未安装") return false;
     if (activeSource && modSourceLabel(r) !== activeSource) return false;
     if (activeCategory && categoryOf(r) !== activeCategory) return false;
-    if (activePrereq && prereqGroup(r) !== activePrereq) return false;
+    const reqFw = loaderReqOf(r);
+    if (onlyStandalone) {
+      if (reqFw !== "none") return false;
+    } else if (activeFramework === "vise") {
+      if (reqFw === "vicehook") return false;
+    } else if (activeFramework === "vicehook") {
+      if (reqFw === "vise") return false;
+    }
     if (q) {
-      const pqExtra = prereqGroup(r) === "none" ? "不需要前置 免前置 无前置" : prereqGroup(r);
-      const hay = `${r.name || ""} ${r.id} ${r.desc || ""} ${categoryOf(r)} ${modSourceLabel(r)} ${(r as ModDef).framework || ""} ${prereqBadgeInfo(r).label} ${pqExtra}`.toLowerCase();
+      const pqExtra = reqFw === "none" ? "不需要前置 独立模组 免前置 无前置" : `${reqFw} 前置`;
+      const hay = `${r.name || ""} ${r.id} ${r.desc || ""} ${categoryOf(r)} ${modSourceLabel(r)} ${prereqBadgeInfo(r).label} ${pqExtra}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -419,10 +465,6 @@ const SORT_CHOICES = [
 
 function renderNiceDropMenus() {
   const cats = catChoiceList();
-  const prereqMenu = document.getElementById("ndrop-prereq-menu")!;
-  prereqMenu.innerHTML = PREREQ_CHOICES.map((c) => `<button type="button" class="ndrop-item ${c.value === activePrereq ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === activePrereq ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
-  document.getElementById("ndrop-prereq-label")!.textContent = PREREQ_CHOICES.find((c) => c.value === activePrereq)?.label || "全部前置";
-
   if (activeCategory && !cats.some((c) => c.value === activeCategory)) activeCategory = "";
   const catMenu = document.getElementById("ndrop-cat-menu")!;
   catMenu.innerHTML = cats.map((c) => `<button type="button" class="ndrop-item ${c.value === activeCategory ? "active" : ""}" data-val="${escapeHtml(c.value)}"><span>${escapeHtml(c.label)}</span>${c.value === activeCategory ? '<span class="ndrop-check">✓</span>' : ""}</button>`).join("");
@@ -434,7 +476,7 @@ function renderNiceDropMenus() {
 }
 
 function closeAllNiceDrops() {
-  for (const id of ["ndrop-prereq", "ndrop-cat", "ndrop-sort"]) {
+  for (const id of ["ndrop-cat", "ndrop-sort"]) {
     document.getElementById(id)?.classList.remove("open");
     document.getElementById(`${id}-menu`)?.classList.add("hidden");
   }
@@ -499,6 +541,7 @@ function renderRows() {
   saveCheckedMap();
   updateInstallBtn();
   renderSourcePills();
+  renderFrameworkButtons();
   const body = document.getElementById("list-body")!;
   const scrollTop = body.scrollTop;
   const list = visibleRows();
@@ -617,7 +660,7 @@ async function scanLocal() {
   const target = inputVals().target;
   if (!target) return;
   try {
-    const res = await invoke<{ local: Record<string, string>; sources: Record<string, string> }>("scan_local", { target });
+    const res = await invoke<{ local: Record<string, string>; sources: Record<string, string> }>("scan_local", { target, frameworkMode: activeFramework });
     localVersions = res.local;
     sourcesMap = res.sources;
     renderRows();
@@ -688,12 +731,13 @@ async function startInstallForIds(ids: string[], emptyTip = "没有可安装的 
   await saveSettings();
   busyKind = "install";
   activeTaskIds = [...ids];
+  appendLog(`当前前置模式：${activeFramework === "vicehook" ? "ViceHook" : "VISE"}`);
   appendLog(`========== 开始安装 ${ids.length} 项 ==========`);
   const firstName = ids.length === 1 ? (modDefs.find((m) => m.id === ids[0])?.name || ids[0]) : `选中的 ${ids.length} 个模组`;
   setStatus(`正在安装/更新「${firstName}」，期间操作按钮已暂时锁定…`);
   setBusy(true);
   try {
-    await invoke("start_install", { ids, target, proxy, force: forceReinstall });
+    await invoke("start_install", { ids, target, proxy, force: forceReinstall, frameworkMode: activeFramework });
   } catch (e) {
     appendLog(`无法启动安装: ${e}`);
     setStatus(`安装启动失败: ${e}`);
@@ -1365,7 +1409,7 @@ function setupUiEvents() {
     setStatus("正在卸载模组，期间操作按钮已暂时锁定…");
     setBusy(true);
     try {
-      await invoke("uninstall_mods", { ids, target, proxy });
+      await invoke("uninstall_mods", { ids, target, proxy, frameworkMode: activeFramework });
     } catch (e) {
       appendLog(`卸载启动失败: ${e}`);
       setStatus(`卸载失败: ${e}`);
@@ -1519,10 +1563,10 @@ function fillDetailDrawer(id: string) {
   document.getElementById("dd-loc")!.textContent = r.loc;
   document.getElementById("dd-onl")!.textContent = r.onl;
   document.getElementById("dd-source")!.textContent = srcLabel;
-  document.getElementById("dd-desc")!.textContent = (m.desc || "暂无介绍").trim();
+  document.getElementById("dd-desc")!.textContent = (effectiveForMode(m).desc || m.desc || "暂无介绍").trim();
 
   const extra: string[] = [];
-  extra.push(`前置分类：${escapeHtml(prereqBadgeInfo(m).label === "免前置" ? "不需要前置框架" : prereqBadgeInfo(m).label === "ViceHook" ? "ViceHook 前置" : "VISE 前置")}`);
+  extra.push(`前置分类：${escapeHtml(prereqBadgeInfo(m).label)}`);
   if (m.requires && m.requires.length > 0) {
     const reqNames = m.requires.map((rid) => modDefs.find((x) => x.id === rid)?.name || rid);
     extra.push(`前置依赖：${escapeHtml(reqNames.join("、"))}`);
@@ -1646,7 +1690,7 @@ function bindMarketActions() {
     searchQuery = (e.target as HTMLInputElement).value;
     renderRows();
   });
-  for (const id of ["ndrop-prereq", "ndrop-cat", "ndrop-sort"]) {
+  for (const id of ["ndrop-cat", "ndrop-sort"]) {
     document.getElementById(`${id}-btn`)!.addEventListener("click", (e) => {
       e.stopPropagation();
       const isOpen = !document.getElementById(`${id}-menu`)!.classList.contains("hidden");
@@ -1661,13 +1705,30 @@ function bindMarketActions() {
       e.stopPropagation();
       const item = (e.target as HTMLElement).closest<HTMLButtonElement>(".ndrop-item");
       if (!item) return;
-      if (id === "ndrop-prereq") activePrereq = item.dataset.val || "";
-      else if (id === "ndrop-cat") activeCategory = item.dataset.val || "";
+      if (id === "ndrop-cat") activeCategory = item.dataset.val || "";
       else sortBy = item.dataset.val || "default";
       closeAllNiceDrops();
       renderRows();
     });
   }
+
+  document.querySelectorAll<HTMLButtonElement>(".fw-mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextFw = btn.dataset.fw === "vicehook" ? "vicehook" : "vise";
+      if (activeFramework === nextFw && !onlyStandalone) return;
+      activeFramework = nextFw;
+      onlyStandalone = false;
+      try { localStorage.setItem("bhm.frameworkMode", activeFramework); } catch {}
+      renderRows();
+      setStatus(`前置模式：${activeFramework === "vicehook" ? "ViceHook" : "VISE"}（显示该生态模组与独立模组，共 ${visibleRows().length} 项）`);
+      void scanLocal();
+    });
+  });
+  document.getElementById("btn-fw-standalone")!.addEventListener("click", () => {
+    onlyStandalone = !onlyStandalone;
+    renderRows();
+    setStatus(onlyStandalone ? `只看独立模组：不需要 VISE / ViceHook 前置（${visibleRows().length} 项）` : `返回前置模式：${activeFramework === "vicehook" ? "ViceHook" : "VISE"}`);
+  });
   document.addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest(".ndrop")) closeAllNiceDrops();
   });
