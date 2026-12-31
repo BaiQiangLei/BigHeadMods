@@ -635,10 +635,13 @@ function appendLog(msg: string) {
   if (countEl) {
     countEl.textContent = f ? `${box.children.length} / ${logLines.length} 条` : `${logLines.length} 条`;
   }
-  if ((document.getElementById("chk-log-autoscroll") as HTMLInputElement | null)?.checked !== false) {
+  const hasSelection = !!window.getSelection()?.toString();
+  if (!hasSelection && (document.getElementById("chk-log-autoscroll") as HTMLInputElement | null)?.checked !== false) {
     box.scrollTop = box.scrollHeight;
   }
 }
+
+let lastLogSelection = "";
 
 function inputVals() {
   const target = (document.getElementById("input-target") as HTMLInputElement).value.trim();
@@ -833,15 +836,38 @@ function bindLogPageActions() {
       : "复制失败，请用鼠标选中日志后按 Ctrl+C");
   });
 
+  const logBox = document.getElementById("log-body")!;
+  const selectionInLog = (sel: Selection | null): string => {
+    if (!sel || !sel.anchorNode || !logBox.contains(sel.anchorNode)) return "";
+    return sel.toString();
+  };
+  document.addEventListener("selectionchange", () => {
+    const t = selectionInLog(window.getSelection());
+    if (t.trim()) lastLogSelection = t;
+  });
+  logBox.addEventListener("mouseup", () => {
+    setTimeout(() => {
+      const sel = window.getSelection();
+      const t = selectionInLog(sel);
+      if (t.trim()) lastLogSelection = t;
+      else if (sel && (sel.rangeCount === 0 || (sel.anchorNode && logBox.contains(sel.anchorNode)))) lastLogSelection = "";
+    }, 0);
+  });
+
   document.getElementById("btn-log-copy-sel")!.addEventListener("click", async () => {
-    const sel = window.getSelection();
-    const selText = sel ? sel.toString() : "";
+    const live = window.getSelection()?.toString() || "";
+    const selText = live.trim() ? live : lastLogSelection;
     if (!selText.trim()) {
-      setStatus("请先在日志区域用鼠标选中一段文字，再点「复制选中」（也可直接按 Ctrl+C）");
+      setStatus("请先在日志区域按住鼠标左键框选一段文字，再点「复制选中」（也可直接按 Ctrl+C 或右键复制）");
       return;
     }
     const ok = await copyTextToClipboard(selText);
-    setStatus(ok ? "已复制选中的日志内容" : "复制失败，请直接按 Ctrl+C");
+    setStatus(ok ? `已复制选中的日志（${selText.length} 字）` : "复制失败，请直接按 Ctrl+C");
+    if (ok) {
+      const btn = document.getElementById("btn-log-copy-sel")!;
+      btn.textContent = "已复制 ✓";
+      setTimeout(() => { btn.textContent = "复制选中"; }, 1200);
+    }
   });
 
   document.getElementById("btn-log-export")!.addEventListener("click", async () => {
@@ -856,6 +882,8 @@ function bindLogPageActions() {
 
   document.getElementById("btn-log-clear")!.addEventListener("click", () => {
     logLines.length = 0;
+    lastLogSelection = "";
+    window.getSelection()?.removeAllRanges();
     renderLogView();
     setStatus("运行日志已清空");
   });
@@ -886,7 +914,11 @@ function setupWindowControls() {
     win.startResizeDragging("SouthEast");
   });
 
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("contextmenu", (e) => {
+    const el = e.target as HTMLElement | null;
+    if (el && el.closest(".log-body, input, textarea")) return;
+    e.preventDefault();
+  });
 }
 
 const TAB_IDS = ["mods", "tools", "logs", "help"];
@@ -1328,7 +1360,9 @@ function setupUiEvents() {
     }
     overrideTargetId = ids[0];
     const m = modDefs.find((x) => x.id === overrideTargetId);
-    document.getElementById("local-modal-target")!.textContent = `为勾选的「${m?.name || overrideTargetId}」选择本地压缩包或文件夹`;
+    document.getElementById("local-modal-target")!.textContent = (m as any)?.type === "installer"
+      ? `为「${m?.name || overrideTargetId}」选择含安装程序的本地包（zip 或文件夹）。安装器会自动写入游戏本体目录，一般无需指定本地包`
+      : `为勾选的「${m?.name || overrideTargetId}」选择本地压缩包或文件夹`;
     modal.classList.remove("hidden");
   });
   document.getElementById("modal-cancel")!.addEventListener("click", () => modal.classList.add("hidden"));

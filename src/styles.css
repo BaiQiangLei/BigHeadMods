@@ -902,7 +902,10 @@ html, body {
 
 .log-body {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 6px 14px 8px 14px;
   font-family: Consolas, "Microsoft YaHei UI", monospace;
   font-size: 12px;
@@ -910,6 +913,23 @@ html, body {
   color: #e2d8f8;
   user-select: text;
   background: transparent;
+  cursor: text;
+}
+
+.log-body,
+.log-body *,
+.log-body .log-line {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+.log-body:focus {
+  outline: none;
+}
+
+.log-body ::selection {
+  background: rgba(247, 91, 158, 0.45);
+  color: #ffffff;
 }
 
 .log-body::-webkit-scrollbar {
@@ -921,6 +941,8 @@ html, body {
 .log-line {
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 /* 选择本地包小浮层 */

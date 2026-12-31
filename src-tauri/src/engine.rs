@@ -539,16 +539,29 @@ fn install_one(
         if typ == "installer" {
             let ex_dir = temp_root.join("a");
             let excl: Vec<String> = Vec::new();
-            extract_zip(&src, &ex_dir, "auto", &excl, None, "", "")?;
+            if src.is_dir() {
+                copy_dir_filtered(&src, &ex_dir, "", &excl)?;
+            } else {
+                extract_zip(&src, &ex_dir, "auto", &excl, None, "", "")?;
+            }
             let installer_name = v_str(&entry, "installer");
             let mut found: Option<PathBuf> = None;
             for entry in WalkDir::new(&ex_dir).into_iter().filter_map(|e| e.ok()) {
-                if entry.file_name().to_string_lossy() == installer_name {
+                if entry.file_type().is_file() && entry.file_name().to_string_lossy().eq_ignore_ascii_case(installer_name) {
                     found = Some(entry.path().to_path_buf());
                     break;
                 }
             }
-            let inst_path = found.ok_or_else(|| format!("包内找不到安装器: {installer_name}"))?;
+            let inst_path = found.ok_or_else(|| {
+                if src.join("game_scarlett_master.exe").is_file() {
+                    format!(
+                        "本地指定包选成了游戏本体目录（{}），里面没有安装程序 {installer_name}。TrueKeys 这类模组会自动写入游戏本体目录，无需指定本地包——请勾选它后点「清除覆盖」，再正常安装",
+                        src.display()
+                    )
+                } else {
+                    format!("安装包内找不到安装程序: {installer_name}（来源：{}）。若是本地指定文件夹有误，请勾选后点「清除覆盖」恢复在线包", src.display())
+                }
+            })?;
             let args_raw: Vec<String> = entry
                 .get("installer_args")
                 .and_then(|a| a.as_array())
@@ -978,10 +991,14 @@ fn uninstall_installer_entry(
     let _ = fs::remove_dir_all(&temp_base);
     fs::create_dir_all(&temp_base).map_err(|e| format!("创建临时卸载目录失败: {e}"))?;
     let ex_dir = temp_base.join("ex");
-    let ex_res = extract_zip(&zip_path, &ex_dir, "auto", &[], None, "", "");
+    let ex_res = if zip_path.is_dir() {
+        copy_dir_filtered(&zip_path, &ex_dir, "", &[])
+    } else {
+        extract_zip(&zip_path, &ex_dir, "auto", &[], None, "", "")
+    };
     if let Err(e) = ex_res {
         let _ = fs::remove_dir_all(&temp_base);
-        return Err(format!("解压卸载脚本失败: {e}"));
+        return Err(format!("准备卸载脚本失败: {e}"));
     }
 
     let mut found: Option<PathBuf> = None;

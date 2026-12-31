@@ -248,13 +248,13 @@
               <input type="checkbox" id="chk-log-autoscroll" checked /> 自动滚动
             </label>
             <div class="log-toolbar-btns">
-              <button class="btn btn-dark btn-sm" id="btn-log-copy-sel" title="复制鼠标选中的日志文字（也可直接按 Ctrl+C）">复制选中</button>
+              <button class="btn btn-dark btn-sm" id="btn-log-copy-sel" title="复制鼠标框选的日志文字（也可直接按 Ctrl+C 或在日志上右键复制）">复制选中</button>
               <button class="btn btn-pink btn-sm" id="btn-log-copy-all">复制全部</button>
               <button class="btn btn-dark btn-sm" id="btn-log-export">导出日志…</button>
               <button class="btn btn-dark btn-sm" id="btn-log-clear">清空</button>
             </div>
           </div>
-          <div class="log-body log-page-body" id="log-body" title="支持鼠标拖选文字后按 Ctrl+C 复制"></div>
+          <div class="log-body log-page-body" id="log-body" tabindex="0" title="按住鼠标左键拖动即可框选日志文字；Ctrl+C 复制，也可右键复制或点右上角「复制选中」"></div>
         </section>
       </main>
 
@@ -295,14 +295,14 @@
           <p>模组和运行库的压缩包统一缓存在安装目录下的 <code>.mod-pack-cache</code> 隐藏文件夹（命中缓存不重复下载），解压后直接写入启动器对应目录。卡片封面图缓存在 <code>%APPDATA%\BigHeadMods\cover-cache</code>，首次下载后离线也能秒开。</p>
 
           <h3>8. 运行日志与工具自更新</h3>
-          <p><strong>点击底部状态栏那行最新日志文字</strong>可直接跳转到「运行日志」页。日志页支持关键词筛选、自动滚动开关、复制全部、复制选中（也可选中后按 <code>Ctrl+C</code>）、导出 <code>.txt</code> 和清空。<br/>
+          <p><strong>点击底部状态栏那行最新日志文字</strong>可直接跳转到「运行日志」页。日志页支持关键词筛选、自动滚动开关、鼠标左键拖选框选文字后按 <code>Ctrl+C</code> 或右键复制（也可点「复制选中」）、复制全部、导出 <code>.txt</code> 和清空。<br/>
              左下角「检查更新」升级工具自身，检测到新版本时变粉显示「升级到 vX.X.X」，点击后自动下载、校验 SHA-256、替换并重启。</p>
         </section>
       </main>
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.13</span>
+          <span class="ver-badge" id="ver-badge">v0.4.14</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
