@@ -748,6 +748,84 @@ fn is_safe_rel_path(rel: &str) -> bool {
     !p.is_absolute() && p.components().all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
+fn infer_uninstall_files(
+    entry: &Value,
+    target: &Path,
+    base_dir: &Path,
+    proxy: &str,
+    log: &dyn Fn(String),
+) -> Vec<String> {
+    let mut set: HashSet<String> = HashSet::new();
+    if let Some(arr) = entry.get("detect").and_then(|d| d.as_array()) {
+        for v in arr {
+            if let Some(s) = v.as_str() {
+                let r = norm_rel(s);
+                if !r.contains('*') && !r.contains('?') && is_safe_rel_path(&r) {
+                    set.insert(r);
+                }
+            }
+        }
+    }
+
+    let mut zip_ok = false;
+    let typ = v_str(entry, "type");
+    if typ == "zip" || typ.is_empty() {
+        if let Ok(client) = blocking_client(proxy) {
+            if let Ok(src) = resolve_source(entry, base_dir, None, &target.join(".mod-pack-cache"), &client, log) {
+                let temp_root = std::env::temp_dir().join(format!("bhm-unin-infer-{}", std::process::id()));
+                let _ = fs::remove_dir_all(&temp_root);
+                let tmp = temp_root.join("ex");
+                let excl: Vec<String> = entry
+                    .get("exclude")
+                    .and_then(|a| a.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                    .unwrap_or_default();
+                let only: Option<Vec<String>> = entry
+                    .get("only")
+                    .and_then(|o| o.as_array().map(|arr| arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()));
+                let strip_root = if entry.get("strip_root").is_some() { v_str(entry, "strip_root") } else { "auto" };
+                let r = if src.is_dir() {
+                    fs::create_dir_all(&tmp).map_err(|e| e.to_string()).and_then(|_| copy_dir_filtered(&src, &tmp, strip_root, &excl))
+                } else {
+                    extract_zip(&src, &tmp, strip_root, &excl, only.as_ref(), v_str(entry, "subpath"), v_str(entry, "dest_dir"))
+                };
+                if r.is_ok() {
+                    zip_ok = true;
+                    for e in WalkDir::new(&tmp).into_iter().filter_map(|e| e.ok()) {
+                        if e.file_type().is_file() {
+                            if let Ok(rel) = e.path().strip_prefix(&tmp) {
+                                let r = norm_rel(&rel.to_string_lossy());
+                                if is_safe_rel_path(&r) {
+                                    set.insert(r);
+                                }
+                            }
+                        }
+                    }
+                } else if let Err(err) = r {
+                    log(format!("[卸载] 读取安装包文件清单失败（改用检测规则兜底）：{err}"));
+                }
+                let _ = fs::remove_dir_all(&temp_root);
+            }
+        }
+    }
+
+    if !zip_ok {
+        if let Some(arr) = entry.get("local_rules").and_then(|d| d.as_array()) {
+            for rule in arr {
+                if let Some(s) = rule.get("path").and_then(|p| p.as_str()) {
+                    let r = norm_rel(s);
+                    if !r.contains('*') && !r.contains('?') && is_safe_rel_path(&r) {
+                        set.insert(r);
+                    }
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = set.into_iter().collect();
+    out.sort();
+    out
+}
+
 fn remove_mod_files(
     target: &Path,
     entry: &Value,
@@ -1119,22 +1197,57 @@ pub fn run_uninstall_sync(
             continue;
         }
 
-        let state_entry = state.get(&mid).cloned().unwrap_or(Value::Null);
+        let mut state_entry = state.get(&mid).cloned().unwrap_or(Value::Null);
         let file_count = state_entry
             .get("files")
             .and_then(|f| f.as_array())
             .map(|a| a.len())
             .unwrap_or(0);
+        let mut inferred_uninstall = false;
         if file_count == 0 {
-            failed += 1;
-            failed_names.push(mid.clone());
+            inferred_uninstall = true;
             log(format!(
-                "[跳过] {mid} 没有 BigHeadMods 记录的文件安装清单（可能是手动复制的），为避免误删未删除任何文件；如需卸载请手动清理。"
+                "[卸载] {mid} 没有本工具的安装记录（可能手动复制安装或安装记录被重置/覆盖），改为按安装包与检测规则自动匹配它的文件…"
             ));
-            continue;
+            let inferred = infer_uninstall_files(&entry, target, base_dir, proxy, log);
+            let existing: Vec<String> = inferred
+                .into_iter()
+                .filter(|rel| {
+                    let full = target.join(norm_rel(rel));
+                    if full.is_file() {
+                        return true;
+                    }
+                    if let Some(n) = full.file_name() {
+                        let sib = full.with_file_name(format!("{}.disabled", n.to_string_lossy()));
+                        return sib.is_file();
+                    }
+                    false
+                })
+                .collect();
+            if existing.is_empty() {
+                if let Some(obj) = state.as_object_mut() {
+                    obj.remove(&mid);
+                }
+                save_state_to(target, &state);
+                ok += 1;
+                log(format!("[完成] {mid} 磁盘上已无对应模组文件，已清理残留记录（视为已卸载）"));
+                push_run_result(&mid, "uninstall", true, "");
+                continue;
+            }
+            log(format!("[卸载] 已自动匹配到 {} 个属于 {mid} 的文件（自动跳过其它模组共用文件与保留配置）", existing.len()));
+            state_entry = json!({ "files": existing });
         }
 
         let (removed, kept) = remove_mod_files(target, &entry, &state_entry, &other_files, log);
+        if inferred_uninstall && removed == 0 {
+            failed += 1;
+            failed_names.push(mid.clone());
+            log(format!(
+                "[卸载失败] {mid} 匹配到的文件均被占用或为保留配置，未能删除（请先退出游戏与启动器后重试）"
+            ));
+            push_run_result(&mid, "uninstall", false, "文件被占用或属保留配置，未删除任何文件");
+            continue;
+        }
         if let Some(obj) = state.as_object_mut() {
             obj.remove(&mid);
         }

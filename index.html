@@ -336,7 +336,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.18</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.19</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -440,6 +440,7 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
+            <li><strong>卸载兼容修复</strong>：手动复制安装、或安装记录被重置/覆盖的模组，点「卸载」不再提示「没有记录」直接跳过；会自动按安装包与检测规则匹配属于它的文件并保护其它模组共用文件（全被占用时明确报错提示先退出游戏）。</li>
             <li><strong>样式修复</strong>：修复红色危险按钮缺少内边距和字号导致「一键清除所有 Mod」及弹窗确认按钮被挤扁变形的问题。</li>
             <li><strong>新增「一键清除所有 Mod」</strong>（实用功能页）：连同手动复制进去的 Mod 一起清；执行前先预览文件清单，保护启动器、F10 汉化、前置运行库和下载缓存；对 Modmee 等模组的配置/外观存档给出明确路径提示并默认先自动备份到 <code>.bhm-cleanup-backup</code>。</li>
             <li><strong>新增「版本更新说明」提示</strong>：默认每次打开工具自动弹出本说明；勾选下方选项可改为「只在升级到新版本时弹出」。平时点左下角版本号徽章可随时再看。</li>
