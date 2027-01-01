@@ -891,6 +891,214 @@ function bindLogPageActions() {
 
 type MilkTeaInfo = { qr: string | null; source: string; text?: string; url?: string };
 
+type ClearModsResp = {
+  dryRun: boolean;
+  itemCount: number;
+  fileCount: number;
+  sizeMb: number;
+  sample: string[];
+  sampleTruncated: boolean;
+  deletedItems: number;
+  failed: string[];
+  failedTotal: number;
+  clearedState: boolean;
+  backupCount: number;
+  backedUp: number;
+  backupFailed: number;
+  backupDir: string;
+};
+
+function setupClearModsModal() {
+  const modal = document.getElementById("clear-mods-modal")!;
+  const targetEl = document.getElementById("cm-target")!;
+  const savePathsEl = document.getElementById("cm-save-paths")!;
+  const summaryEl = document.getElementById("cm-summary")!;
+  const listEl = document.getElementById("cm-file-list")!;
+  const confirmBtn = document.getElementById("btn-cm-confirm") as HTMLButtonElement;
+  const cancelBtn = document.getElementById("btn-cm-cancel") as HTMLButtonElement;
+  const backupChk = document.getElementById("chk-cm-backup") as HTMLInputElement;
+  const previewActions = document.getElementById("cm-preview-actions")!;
+  const doneActions = document.getElementById("cm-done-actions")!;
+  const openBackupBtn = document.getElementById("btn-cm-open-backup") as HTMLButtonElement;
+  let previewTarget = "";
+  let lastBackupDir = "";
+  let lastPlanCount = 0;
+  let lastPlanSize = 0;
+  let clearing = false;
+
+  const close = () => {
+    if (clearing) return;
+    modal.classList.add("hidden");
+    void scanLocal();
+  };
+
+  async function openPreview(target: string) {
+    previewTarget = target;
+    lastBackupDir = "";
+    targetEl.textContent = target;
+    const base = target.replace(/[\\/]+$/, "");
+    savePathsEl.textContent = `${base}\\plugins\\（Modmee 的 modmee.ini、modmee_*.txt 外观存档等）\n${base}\\mods\\（各模组子目录内的配置/存档）`;
+    summaryEl.textContent = "正在统计待清理内容…";
+    listEl.textContent = "";
+    previewActions.classList.remove("hidden");
+    doneActions.classList.add("hidden");
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = "确认全部清除";
+    modal.classList.remove("hidden");
+    try {
+      const r = await invoke<ClearModsResp>("clear_all_mods", { target, dryRun: true });
+      if (modal.classList.contains("hidden")) return;
+      lastPlanCount = r.itemCount;
+      lastPlanSize = r.sizeMb;
+      if (r.itemCount === 0) {
+        summaryEl.textContent = "未发现需要清理的模组文件（目录已是干净状态，仅剩受保护的前置与运行库）。";
+        listEl.textContent = "没有需要删除的第三方模组项。";
+      } else {
+        summaryEl.textContent = `待清理：${r.itemCount} 个顶层项（含 ${r.fileCount} 个文件），约 ${r.sizeMb} MB；检测到 ${r.backupCount} 个配置/存档文件可备份`;
+        listEl.textContent = r.sample.join("\n") + (r.sampleTruncated ? `\n…（仅预览前 100 项，确认后会全部清理）` : "");
+        confirmBtn.disabled = false;
+      }
+    } catch (e) {
+      summaryEl.textContent = `无法执行清除：${e}`;
+      listEl.textContent = "";
+      confirmBtn.disabled = true;
+    }
+  }
+
+  backupChk.addEventListener("change", () => {
+    if (lastPlanCount > 0 && previewActions && !previewActions.classList.contains("hidden")) {
+      summaryEl.textContent = `待清理：${lastPlanCount} 个顶层项，约 ${lastPlanSize} MB（自动备份配置/存档：${backupChk.checked ? "已开启，推荐" : "已关闭"}）`;
+    }
+  });
+
+  document.getElementById("btn-clear-all-mods")!.addEventListener("click", () => {
+    const target = inputVals().target.trim();
+    if (!target) {
+      setStatus("请先在上方选择有效的安装目录");
+      return;
+    }
+    void openPreview(target);
+  });
+
+  const openSub = async (sub: string) => {
+    if (!previewTarget) return;
+    const p = previewTarget.replace(/[\\/]+$/, "") + "\\" + sub;
+    try { await invoke("open_folder", { path: p }); }
+    catch (e) { setStatus(`目录可能尚未创建：${p}（${e}）`); }
+  };
+  document.getElementById("btn-cm-open-plugins")!.addEventListener("click", () => void openSub("plugins"));
+  document.getElementById("btn-cm-open-mods")!.addEventListener("click", () => void openSub("mods"));
+  openBackupBtn.addEventListener("click", async () => {
+    if (!lastBackupDir) return;
+    try { await invoke("open_folder", { path: lastBackupDir }); } catch (e) { setStatus(String(e)); }
+  });
+
+  confirmBtn.addEventListener("click", async () => {
+    if (clearing || !previewTarget) return;
+    clearing = true;
+    confirmBtn.disabled = true;
+    cancelBtn.disabled = true;
+    confirmBtn.textContent = "正在备份并清除…";
+    try {
+      const r = await invoke<ClearModsResp>("clear_all_mods", {
+        target: previewTarget, dryRun: false, backup: backupChk.checked,
+      });
+      lastBackupDir = r.backupDir || "";
+      appendLog(`========== 一键清除所有 Mod：${previewTarget} ==========`);
+      appendLog(`[一键清除] 完成：已删除 ${r.deletedItems} 个模组项（${r.fileCount} 个文件，释放约 ${r.sizeMb} MB）${r.clearedState ? "，已重置安装记录" : ""}`);
+      if (lastBackupDir) {
+        appendLog(`[一键备份] 已自动备份 ${r.backedUp} 个配置/存档文件（含 Modmee .ini/.txt 外观存档）到：${lastBackupDir}`);
+      }
+      if (r.backupFailed > 0) {
+        appendLog(`[一键备份] 注意：有 ${r.backupFailed} 个配置文件备份失败（详见目录权限检查）`);
+      }
+      if (r.failedTotal > 0) {
+        appendLog(`[一键清除] 有 ${r.failedTotal} 项删除失败（可能被游戏或启动器占用，退出后重新清除即可）：`);
+        for (const f of r.failed) appendLog(`  · 未删除 ${f}`);
+      }
+      setStatus(r.failedTotal > 0
+        ? `清除完成，但有 ${r.failedTotal} 项被占用未删除（详见运行日志）`
+        : `一键清除完成：已删 ${r.deletedItems} 项${lastBackupDir ? "，配置存档已备份" : ""}`);
+
+      previewActions.classList.add("hidden");
+      doneActions.classList.remove("hidden");
+      confirmBtn.textContent = "确认全部清除";
+      summaryEl.textContent = `清除完成：已删除 ${r.deletedItems} 个模组项（释放约 ${r.sizeMb} MB）${r.failedTotal > 0 ? `；另有 ${r.failedTotal} 项被占用未删` : ""}`;
+      const lines: string[] = [];
+      if (lastBackupDir) {
+        lines.push(`已自动备份 ${r.backedUp} 个配置/存档文件到：\n${lastBackupDir}\n（重装后把对应文件拷回原路径即可找回 Modmee 设置等；不需要可手动删除该备份文件夹）`);
+      }
+      if (r.backupFailed > 0) lines.push(`警告：有 ${r.backupFailed} 个配置文件备份时失败，请检查磁盘空间/权限。`);
+      if (r.failed.length > 0) lines.push(`以下项目删除失败（可能被占用）：\n` + r.failed.join("\n"));
+      listEl.textContent = lines.join("\n\n") || "所有目标模组文件均已清理干净，安装记录已重置。";
+      openBackupBtn.classList.toggle("hidden", !lastBackupDir);
+
+      void scanLocal();
+      void refreshUtilityStatus();
+    } catch (e) {
+      confirmBtn.textContent = "重试清除";
+      confirmBtn.disabled = false;
+      summaryEl.textContent = `清除出错：${e}`;
+      appendLog(`[一键清除] 出错：${e}`);
+      setStatus(`一键清除失败: ${e}`);
+    } finally {
+      clearing = false;
+      cancelBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("btn-cm-close")!.addEventListener("click", close);
+  document.getElementById("btn-cm-done-close")!.addEventListener("click", close);
+  cancelBtn.addEventListener("click", close);
+  modal.addEventListener("mousedown", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+  });
+}
+
+function setupReleaseNotesModal(ver: string) {
+  const modal = document.getElementById("notes-modal")!;
+  const title = document.getElementById("notes-title")!;
+  const chk = document.getElementById("chk-notes-once") as HTMLInputElement;
+  const MODE_KEY = "bhm.notesMode";
+  const SEEN_KEY = "bhm.notesSeenVer";
+  title.textContent = `v${ver} 更新说明`;
+
+  const getMode = (): "always" | "once" => {
+    try { return localStorage.getItem(MODE_KEY) === "once" ? "once" : "always"; } catch { return "always"; }
+  };
+  chk.checked = getMode() === "once";
+
+  const show = () => {
+    try { localStorage.setItem(SEEN_KEY, ver); } catch {}
+    modal.classList.remove("hidden");
+  };
+  const close = () => modal.classList.add("hidden");
+
+  document.getElementById("btn-notes-ok")!.addEventListener("click", close);
+  document.getElementById("btn-notes-close")!.addEventListener("click", close);
+  modal.addEventListener("mousedown", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+  });
+  chk.addEventListener("change", () => {
+    const m = chk.checked ? "once" : "always";
+    try { localStorage.setItem(MODE_KEY, m); } catch {}
+    setStatus(chk.checked ? "更新说明：已设为只在升级到新版本时自动弹出" : "更新说明：已设为每次打开工具自动弹出");
+  });
+
+  document.getElementById("ver-badge")!.addEventListener("click", show);
+
+  setTimeout(() => {
+    if (getMode() === "once") {
+      let seen = "";
+      try { seen = localStorage.getItem(SEEN_KEY) || ""; } catch {}
+      if (seen === ver) return;
+    }
+    show();
+  }, 700);
+}
+
 function setupMilkTeaModal() {
   const modal = document.getElementById("milktea-modal")!;
   const img = document.getElementById("mt-qr-img") as HTMLImageElement;
@@ -1976,6 +2184,7 @@ async function init() {
 
   setupWindowControls();
   setupMilkTeaModal();
+  setupClearModsModal();
   setupTabs();
   setupUiEvents();
   bindUtilityActions();
@@ -1986,8 +2195,9 @@ async function init() {
   try {
     const ver = await invoke<string>("app_version");
     document.getElementById("ver-badge")!.textContent = `v${ver}`;
+    setupReleaseNotesModal(ver);
   } catch {
-    // fallback text remains
+    setupReleaseNotesModal("0.4.17");
   }
 
   try {

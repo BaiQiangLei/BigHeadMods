@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cleanup;
 mod config;
 mod detect;
 mod discover;
@@ -705,6 +706,80 @@ fn clear_milk_tea_qr() {
 }
 
 #[tauri::command]
+async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: bool, backup: Option<bool>) -> Result<Value, String> {
+    let sh = state.inner().clone();
+    if sh.busy.load(Ordering::SeqCst) {
+        return Err("当前有安装/卸载任务正在运行，请等任务完成后再执行一键清除".to_string());
+    }
+    tokio::task::spawn_blocking(move || {
+        let claimed = if !dry_run {
+            if sh.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                return Err("有任务正在运行，请稍后再试".to_string());
+            }
+            true
+        } else {
+            false
+        };
+        let run = (|| {
+            let plan = cleanup::plan_cleanup(&target)?;
+            let backup_count = cleanup::count_backup_files(&plan);
+            let sample: Vec<String> = plan
+                .items
+                .iter()
+                .take(100)
+                .map(|it| {
+                    let rel = it.path.strip_prefix(&plan.root).unwrap_or(&it.path).to_string_lossy().replace('\\', "/");
+                    if it.is_dir { format!("[文件夹] {rel}") } else { rel }
+                })
+                .collect();
+            if dry_run {
+                return Ok(json!({
+                    "dryRun": true,
+                    "itemCount": plan.items.len(),
+                    "fileCount": plan.total_files,
+                    "dirCount": plan.total_dirs,
+                    "sizeMb": ((plan.total_bytes as f64 / 1048576.0) * 10.0).round() / 10.0,
+                    "sample": sample,
+                    "sampleTruncated": plan.items.len() > 100,
+                    "deletedItems": 0,
+                    "failed": Vec::<String>::new(),
+                    "failedTotal": 0,
+                    "clearedState": false,
+                    "backupCount": backup_count,
+                    "backedUp": 0,
+                    "backupFailed": 0,
+                    "backupDir": "",
+                }));
+            }
+            let out = cleanup::execute_cleanup(&plan, backup.unwrap_or(true));
+            Ok(json!({
+                "dryRun": false,
+                "itemCount": plan.items.len(),
+                "fileCount": out.deleted_files,
+                "dirCount": 0,
+                "sizeMb": ((out.freed_bytes as f64 / 1048576.0) * 10.0).round() / 10.0,
+                "sample": sample,
+                "sampleTruncated": false,
+                "deletedItems": out.deleted_items,
+                "failed": out.failed,
+                "failedTotal": out.failed_total,
+                "clearedState": out.cleared_state,
+                "backupCount": backup_count,
+                "backedUp": out.backed_up,
+                "backupFailed": out.backup_failed,
+                "backupDir": out.backup_dir,
+            }))
+        })();
+        if claimed {
+            sh.busy.store(false, Ordering::SeqCst);
+        }
+        run
+    })
+    .await
+    .map_err(|e| format!("一键清除任务异常: {e}"))?
+}
+
+#[tauri::command]
 fn set_override(state: State<'_, Arc<Shared>>, id: String, path: String) -> Result<Value, String> {
     let mut c = state.cfg.lock().unwrap();
     c.overrides.insert(id, path);
@@ -882,6 +957,7 @@ fn main() {
             get_milk_tea_qr,
             pick_milk_tea_qr,
             clear_milk_tea_qr,
+            clear_all_mods,
             save_log_file,
             set_override,
             clear_overrides,

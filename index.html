@@ -235,6 +235,19 @@
               </div>
             </section>
 
+            <section class="card tool-card clear-all-card">
+              <div class="tool-head">
+                <h3>一键清除所有 Mod</h3>
+                <span class="badge b-pink">含手动安装的 Mod</span>
+              </div>
+              <p class="desc">把当前安装目录下所有模组一次清空：<code>plugins/</code>、<code>mods/</code>、第三方 <code>scripts/</code> 脚本与根目录散落的 <code>.asi</code>，<strong>包括你手动复制进去、没通过本工具安装的 Mod</strong>。执行前会先列出待删清单给你确认。</p>
+              <p class="desc zh-tip">注意：模组自带的配置/存档（如 Modmee 的 <code>plugins\modmee.ini</code>、<code>plugins\modmee_*.txt</code> 外观存档和各模组目录内配置）也会被一并清除，默认<strong>先自动备份</strong>并提示保存路径。</p>
+              <p class="desc zh-tip">保留：启动器本体与配置、F10 中文核心、VISE / ViceHook 前置框架及其自带运行库、运行库组件、下载缓存 <code>.mod-pack-cache</code>（清完重装直接吃缓存不用重下）和游戏本体目录。</p>
+              <div class="tool-btns">
+                <button class="btn btn-danger" id="btn-clear-all-mods">一键清除所有 Mod…</button>
+              </div>
+            </section>
+
             <section class="card tool-card">
               <div class="tool-head">
                 <h3>快捷打开目录</h3>
@@ -323,7 +336,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge">v0.4.16</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.17</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -378,6 +391,67 @@
             <div class="mt-qr-loading" id="mt-qr-loading">正在加载收款码…</div>
           </div>
           <div class="mt-source-tip" id="mt-source-tip"></div>
+        </div>
+      </div>
+
+      <div class="modal-mask hidden" id="clear-mods-modal">
+        <div class="modal-card clear-mods-card">
+          <div class="milktea-head">
+            <div class="milktea-title"><span>一键清除所有 Mod</span></div>
+            <button type="button" class="mt-x" id="btn-cm-close" aria-label="关闭">✕</button>
+          </div>
+          <div class="cm-scope">
+            <div>待清理目录：<code id="cm-target">…</code></div>
+            <div>• 删除 <code>plugins/</code> 内插件（含 <code>.disabled</code> 与手动放入项，仅留 VISE 菜单设置）、<code>mods/</code> 内非前置模组、第三方 <code>scripts/</code> 与根目录 <code>*.asi</code>，并重置安装记录。</div>
+            <div>• 保留启动器本体、F10 汉化、VISE/ViceHook 前置核心与自带库、下载缓存 <code>.mod-pack-cache</code> 与游戏本体。</div>
+          </div>
+          <div class="cm-save-warn">
+            <strong>会连同「模组存档 / 保存设置」一起清除！</strong><br/>
+            例如 Modmee 保存的外观和配置就在 <code>plugins\</code> 下（<code>modmee.ini</code>、<code>modmee_*.txt</code> 如 <code>modmee_character.txt</code>、<code>modmee_world_*.txt</code>、<code>modmee_pieces.txt</code> 及 <code>modmee_core\</code>），其它模组存档在各模组子目录内。路径：
+            <div class="cm-save-paths" id="cm-save-paths"></div>
+            想自己手动备份的话，先点「打开目录」把相关文件复制到别处再清除。
+          </div>
+          <div class="cm-open-btns">
+            <button type="button" class="btn btn-dark btn-sm" id="btn-cm-open-plugins">打开 plugins 目录</button>
+            <button type="button" class="btn btn-dark btn-sm" id="btn-cm-open-mods">打开 mods 目录</button>
+          </div>
+          <div class="cm-summary" id="cm-summary">正在统计待清理内容…</div>
+          <div class="cm-file-list" id="cm-file-list"></div>
+          <label class="notes-opt cm-backup-opt">
+            <input type="checkbox" id="chk-cm-backup" checked /> 清除前自动备份配置/存档文件（.ini/.json/.txt/.cfg 等，含 Modmee 外观存档）
+          </label>
+          <p class="cm-warn">删除本体不可恢复（下载缓存仍在可重装；存档有自动备份兜底）。请务必<strong>先退出游戏和启动器</strong>再执行，被占用的文件会删不掉并列出。</p>
+          <div class="cm-actions" id="cm-preview-actions">
+            <button type="button" class="btn btn-danger" id="btn-cm-confirm" disabled>确认全部清除</button>
+            <button type="button" class="btn btn-dark" id="btn-cm-cancel">取消</button>
+          </div>
+          <div class="cm-actions hidden" id="cm-done-actions">
+            <button type="button" class="btn btn-pink hidden" id="btn-cm-open-backup">打开自动备份目录</button>
+            <button type="button" class="btn btn-dark" id="btn-cm-done-close">完成</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-mask hidden" id="notes-modal">
+        <div class="modal-card notes-card">
+          <div class="milktea-head">
+            <div class="milktea-title"><span id="notes-title">更新说明</span></div>
+            <button type="button" class="mt-x" id="btn-notes-close" aria-label="关闭">✕</button>
+          </div>
+          <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
+          <ul class="notes-list">
+            <li><strong>新增「一键清除所有 Mod」</strong>（实用功能页）：连同手动复制进去的 Mod 一起清；执行前先预览文件清单，保护启动器、F10 汉化、前置运行库和下载缓存；对 Modmee 等模组的配置/外观存档给出明确路径提示并默认先自动备份到 <code>.bhm-cleanup-backup</code>。</li>
+            <li><strong>新增「版本更新说明」提示</strong>：默认每次打开工具自动弹出本说明；勾选下方选项可改为「只在升级到新版本时弹出」。平时点左下角版本号徽章可随时再看。</li>
+            <li><strong>Kerosene 改为纯 ViceHook 模组</strong>：不再在 VISE 列表显示或借 VISE 桥加载，只在 ViceHook 模式下安装到 <code>mods/</code> 原生加载。</li>
+            <li><strong>清单上新</strong>：新增 Native Quit 原生退出菜单（v0.7.0 自带简中）与 Leonida Undead 僵尸生存模式（已内置简中语言包、默认 F6 菜单键、支持 VISE / ViceHook 双模式）；PhoneKit 已按需求下架。</li>
+            <li><strong>体验优化</strong>：右上角新增「请我喝杯奶茶」支持按钮（内置微信收款码弹窗）；运行日志支持鼠标拖选后 Ctrl+C / 右键复制；修复指定本地文件夹时安装器模组误报「拒绝访问」的问题。</li>
+          </ul>
+          <div class="notes-footer">
+            <label class="notes-opt" title="默认每次打开工具都会显示本版本的更新说明">
+              <input type="checkbox" id="chk-notes-once" /> 只在升级到新版本时自动弹出
+            </label>
+            <button type="button" class="btn btn-pink" id="btn-notes-ok">知道了</button>
+          </div>
         </div>
       </div>
 
