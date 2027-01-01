@@ -809,14 +809,13 @@ fn infer_uninstall_files(
         }
     }
 
-    if !zip_ok {
-        if let Some(arr) = entry.get("local_rules").and_then(|d| d.as_array()) {
-            for rule in arr {
-                if let Some(s) = rule.get("path").and_then(|p| p.as_str()) {
-                    let r = norm_rel(s);
-                    if !r.contains('*') && !r.contains('?') && is_safe_rel_path(&r) {
-                        set.insert(r);
-                    }
+    let _ = zip_ok;
+    if let Some(arr) = entry.get("local_rules").and_then(|d| d.as_array()) {
+        for rule in arr {
+            if let Some(s) = rule.get("path").and_then(|p| p.as_str()) {
+                let r = norm_rel(s);
+                if !r.contains('*') && !r.contains('?') && is_safe_rel_path(&r) {
+                    set.insert(r);
                 }
             }
         }

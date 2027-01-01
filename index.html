@@ -238,13 +238,14 @@
             <section class="card tool-card clear-all-card">
               <div class="tool-head">
                 <h3>一键清除所有 Mod</h3>
-                <span class="badge b-pink">含手动安装的 Mod</span>
+                <span class="badge b-pink">含手动安装与前置</span>
               </div>
-              <p class="desc">把当前安装目录下所有模组一次清空：<code>plugins/</code>、<code>mods/</code>、第三方 <code>scripts/</code> 脚本与根目录散落的 <code>.asi</code>，<strong>包括你手动复制进去、没通过本工具安装的 Mod</strong>。执行前会先列出待删清单给你确认。</p>
-              <p class="desc zh-tip">注意：模组自带的配置/存档（如 Modmee 的 <code>plugins\modmee.ini</code>、<code>plugins\modmee_*.txt</code> 外观存档和各模组目录内配置）也会被一并清除，默认<strong>先自动备份</strong>并提示保存路径。</p>
-              <p class="desc zh-tip">保留：启动器本体与配置、F10 中文核心、VISE / ViceHook 前置框架及其自带运行库、运行库组件、下载缓存 <code>.mod-pack-cache</code>（清完重装直接吃缓存不用重下）和游戏本体目录。</p>
+              <p class="desc">把当前安装目录下所有模组一次清空：<code>plugins/</code>、<code>mods/</code>、第三方 <code>scripts/</code> 脚本与根目录散落的 <code>.asi</code>，<strong>包括手动复制的 Mod；默认连同 ViceHook / VISE 前置框架一起清</strong>（可在弹窗取消勾选保留前置）。执行前先预览清单。</p>
+              <p class="desc zh-tip">注意：模组自带的配置/存档（如 Modmee 的 <code>plugins\modmee.ini</code>、<code>plugins\modmee_*.txt</code> 外观存档和各模组目录内配置）也会被一并清除，默认<strong>先自动备份</strong>；随时点下方「备份与恢复…」勾选还原。</p>
+              <p class="desc zh-tip">保留：启动器本体与配置、F10 中文核心、运行库组件、下载缓存 <code>.mod-pack-cache</code>（清完重装直接吃缓存不用重下）和游戏本体目录。</p>
               <div class="tool-btns">
                 <button class="btn btn-danger" id="btn-clear-all-mods">一键清除所有 Mod…</button>
+                <button class="btn btn-dark" id="btn-backup-restore">备份与恢复…</button>
               </div>
             </section>
 
@@ -336,7 +337,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.19</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.20</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -402,8 +403,8 @@
           </div>
           <div class="cm-scope">
             <div>待清理目录：<code id="cm-target">…</code></div>
-            <div>• 删除 <code>plugins/</code> 内插件（含 <code>.disabled</code> 与手动放入项，仅留 VISE 菜单设置）、<code>mods/</code> 内非前置模组、第三方 <code>scripts/</code> 与根目录 <code>*.asi</code>，并重置安装记录。</div>
-            <div>• 保留启动器本体、F10 汉化、VISE/ViceHook 前置核心与自带库、下载缓存 <code>.mod-pack-cache</code> 与游戏本体。</div>
+            <div>• 删除 <code>plugins/</code>、<code>mods/</code>、第三方 <code>scripts/</code> 与根目录 <code>*.asi</code> 中的模组（含手动放入项），并重置安装记录。</div>
+            <div id="cm-keep-desc">• 默认连同 ViceHook / VISE 前置核心一起清除；保留启动器本体、F10 汉化、运行库、下载缓存 <code>.mod-pack-cache</code> 与游戏本体。</div>
           </div>
           <div class="cm-save-warn">
             <strong>会连同「模组存档 / 保存设置」一起清除！</strong><br/>
@@ -418,6 +419,9 @@
           <div class="cm-summary" id="cm-summary">正在统计待清理内容…</div>
           <div class="cm-file-list" id="cm-file-list"></div>
           <label class="notes-opt cm-backup-opt">
+            <input type="checkbox" id="chk-cm-loaders" checked /> 连同前置框架（ViceHook / VISE）一起清除（取消勾选则保留前置核心与自带库）
+          </label>
+          <label class="notes-opt cm-backup-opt">
             <input type="checkbox" id="chk-cm-backup" checked /> 清除前自动备份配置/存档文件（.ini/.json/.txt/.cfg 等，含 Modmee 外观存档）
           </label>
           <p class="cm-warn">删除本体不可恢复（下载缓存仍在可重装；存档有自动备份兜底）。请务必<strong>先退出游戏和启动器</strong>再执行，被占用的文件会删不掉并列出。</p>
@@ -426,8 +430,38 @@
             <button type="button" class="btn btn-dark" id="btn-cm-cancel">取消</button>
           </div>
           <div class="cm-actions hidden" id="cm-done-actions">
-            <button type="button" class="btn btn-pink hidden" id="btn-cm-open-backup">打开自动备份目录</button>
+            <button type="button" class="btn btn-pink" id="btn-cm-restore-entry">恢复备份</button>
+            <button type="button" class="btn btn-dark" id="btn-cm-open-backup">打开备份目录</button>
             <button type="button" class="btn btn-dark" id="btn-cm-done-close">完成</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-mask hidden" id="backup-modal">
+        <div class="modal-card backup-card">
+          <div class="milktea-head">
+            <div class="milktea-title"><span>模组配置 / 存档备份恢复</span></div>
+            <button type="button" class="mt-x" id="btn-br-close" aria-label="关闭">✕</button>
+          </div>
+          <p class="br-desc">选择一份历史备份，勾选要找回的配置或存档文件恢复（支持只挑 Modmee 相关文件）。<strong>这里恢复的是配置与存档，不含 .asi/.dll 程序本体</strong>——插件本体已删的话恢复存档后再重装一次插件即可继承设置。</p>
+          <div class="br-top-row">
+            <span class="path-note" id="br-target">…</span>
+            <button type="button" class="btn btn-dark btn-sm" id="btn-br-open-dir">打开备份总目录</button>
+          </div>
+          <div class="br-list" id="br-list"></div>
+          <div class="br-toolbar">
+            <label class="notes-opt"><input type="checkbox" id="chk-br-all" checked /> 全选当前显示</label>
+            <input class="input br-filter" id="br-filter" placeholder="筛选路径（如 modmee）…" />
+            <span class="br-count" id="br-count">0 项</span>
+          </div>
+          <div class="br-files" id="br-files"></div>
+          <label class="notes-opt cm-backup-opt">
+            <input type="checkbox" id="chk-br-overwrite" /> 目标已有同名文件时也覆盖（默认跳过已存在文件，保护当前新配置）
+          </label>
+          <div class="br-summary" id="br-summary"></div>
+          <div class="cm-actions">
+            <button type="button" class="btn btn-pink" id="btn-br-restore">恢复选中文件</button>
+            <button type="button" class="btn btn-dark" id="btn-br-cancel">关闭</button>
           </div>
         </div>
       </div>
@@ -440,13 +474,11 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>卸载兼容修复</strong>：手动复制安装、或安装记录被重置/覆盖的模组，点「卸载」不再提示「没有记录」直接跳过；会自动按安装包与检测规则匹配属于它的文件并保护其它模组共用文件（全被占用时明确报错提示先退出游戏）。</li>
-            <li><strong>样式修复</strong>：修复红色危险按钮缺少内边距和字号导致「一键清除所有 Mod」及弹窗确认按钮被挤扁变形的问题。</li>
-            <li><strong>新增「一键清除所有 Mod」</strong>（实用功能页）：连同手动复制进去的 Mod 一起清；执行前先预览文件清单，保护启动器、F10 汉化、前置运行库和下载缓存；对 Modmee 等模组的配置/外观存档给出明确路径提示并默认先自动备份到 <code>.bhm-cleanup-backup</code>。</li>
-            <li><strong>新增「版本更新说明」提示</strong>：默认每次打开工具自动弹出本说明；勾选下方选项可改为「只在升级到新版本时弹出」。平时点左下角版本号徽章可随时再看。</li>
-            <li><strong>Kerosene 改为纯 ViceHook 模组</strong>：不再在 VISE 列表显示或借 VISE 桥加载，只在 ViceHook 模式下安装到 <code>mods/</code> 原生加载。</li>
-            <li><strong>清单上新</strong>：新增 Native Quit 原生退出菜单（v0.7.0 自带简中）与 Leonida Undead 僵尸生存模式（已内置简中语言包、默认 F6 菜单键、支持 VISE / ViceHook 双模式）；PhoneKit 已按需求下架。</li>
-            <li><strong>体验优化</strong>：右上角新增「请我喝杯奶茶」支持按钮（内置微信收款码弹窗）；运行日志支持鼠标拖选后 Ctrl+C / 右键复制；修复指定本地文件夹时安装器模组误报「拒绝访问」的问题。</li>
+            <li><strong>已安装 / 未安装视觉区分</strong>：封面图片全部保持原样不变；<strong>已安装卡片下半部改为主题玫瑰粉透明毛玻璃 + 粉边高亮</strong>（未安装保持原默认样式），详情抽屉「当前状态」加彩色徽标，列表视图已安装行加淡粉底色，一眼区分装没装。</li>
+            <li><strong>一键清除所有 Mod 增强</strong>：默认连同 ViceHook / VISE 前置框架一起清除（取消勾选可保留前置核心）；明确提示 Modmee 等模组外观存档路径并默认先自动备份到 <code>.bhm-cleanup-backup</code>。</li>
+            <li><strong>新增「备份与恢复」</strong>：卡片常驻入口 + 清除完成页直达；可列出历史备份、按文件勾选（支持筛选后只恢复 Modmee 等指定文件）、默认不覆盖已有同名文件（可勾选覆盖），恢复后自动重新扫描。</li>
+            <li><strong>卸载与版本检测修复</strong>：手动安装或安装记录丢失的模组点「卸载」自动按安装包/检测规则匹配文件卸载（保护其它模组共用文件），不再直接跳过；主程序已删但有残留日志时不再误显示「本地版本已安装」。</li>
+            <li><strong>清单更新</strong>：新增 18+ 的 <strong>OStimGTA 骨骼动画场景框架</strong>（预生成 OStimNG 基础库 981 剪辑/278 场景，内置简中，VISE / ViceHook 双模式直装无需弹安装器）；Kerosene 为纯 ViceHook 模组（装 mods/）。</li>
           </ul>
           <div class="notes-footer">
             <label class="notes-opt" title="默认每次打开工具都会显示本版本的更新说明">

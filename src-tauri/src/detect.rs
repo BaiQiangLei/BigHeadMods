@@ -96,8 +96,19 @@ pub fn detect_local_versions(
 
         let mut found: Option<String> = None;
         if target_valid {
+            let det_check: Vec<String> = e
+                .get("detect")
+                .and_then(|d| d.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| norm_rel(s).replace('/', std::path::MAIN_SEPARATOR_STR))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let det_present = det_check.is_empty() || det_check.iter().all(|r| target.join(r).exists());
             let rules = e.get("local_rules").and_then(|r| r.as_array()).cloned().unwrap_or_default();
-            for rule in &rules {
+            for rule in rules.iter().filter(|_| det_present) {
                 let rel = v_str(rule, "path");
                 let p = target.join(norm_rel(rel).replace('/', std::path::MAIN_SEPARATOR_STR));
                 let kind = v_str(rule, "kind");

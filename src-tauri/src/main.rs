@@ -706,7 +706,7 @@ fn clear_milk_tea_qr() {
 }
 
 #[tauri::command]
-async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: bool, backup: Option<bool>) -> Result<Value, String> {
+async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: bool, backup: Option<bool>, include_loaders: Option<bool>) -> Result<Value, String> {
     let sh = state.inner().clone();
     if sh.busy.load(Ordering::SeqCst) {
         return Err("当前有安装/卸载任务正在运行，请等任务完成后再执行一键清除".to_string());
@@ -720,8 +720,9 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
         } else {
             false
         };
+        let include_loaders = include_loaders.unwrap_or(true);
         let run = (|| {
-            let plan = cleanup::plan_cleanup(&target)?;
+            let plan = cleanup::plan_cleanup(&target, include_loaders)?;
             let backup_count = cleanup::count_backup_files(&plan);
             let sample: Vec<String> = plan
                 .items
@@ -745,6 +746,7 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
                     "failed": Vec::<String>::new(),
                     "failedTotal": 0,
                     "clearedState": false,
+                    "includeLoaders": include_loaders,
                     "backupCount": backup_count,
                     "backedUp": 0,
                     "backupFailed": 0,
@@ -764,6 +766,7 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
                 "failed": out.failed,
                 "failedTotal": out.failed_total,
                 "clearedState": out.cleared_state,
+                "includeLoaders": include_loaders,
                 "backupCount": backup_count,
                 "backedUp": out.backed_up,
                 "backupFailed": out.backup_failed,
@@ -777,6 +780,50 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
     })
     .await
     .map_err(|e| format!("一键清除任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn list_cleanup_backups(target: String) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let items = cleanup::list_backups(&target)?;
+        let arr: Vec<Value> = items
+            .into_iter()
+            .map(|b| json!({
+                "name": b.name,
+                "modifiedMs": b.modified_ms,
+                "fileCount": b.file_count,
+                "bytes": b.bytes,
+                "files": b.files,
+            }))
+            .collect();
+        Ok(Value::Array(arr))
+    })
+    .await
+    .map_err(|e| format!("读取备份列表异常: {e}"))?
+}
+
+#[tauri::command]
+async fn restore_cleanup_backup(
+    state: State<'_, Arc<Shared>>,
+    target: String,
+    backup_name: String,
+    files: Option<Vec<String>>,
+    overwrite: bool,
+) -> Result<Value, String> {
+    if state.busy.load(Ordering::SeqCst) {
+        return Err("当前有安装/卸载任务正在运行，请等任务完成后再恢复备份".to_string());
+    }
+    tokio::task::spawn_blocking(move || {
+        let out = cleanup::restore_backup(&target, &backup_name, files, overwrite)?;
+        Ok(json!({
+            "restored": out.restored,
+            "skipped": out.skipped,
+            "failed": out.failed,
+            "failedTotal": out.failed_total,
+        }))
+    })
+    .await
+    .map_err(|e| format!("恢复备份任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -958,6 +1005,8 @@ fn main() {
             pick_milk_tea_qr,
             clear_milk_tea_qr,
             clear_all_mods,
+            list_cleanup_backups,
+            restore_cleanup_backup,
             save_log_file,
             set_override,
             clear_overrides,

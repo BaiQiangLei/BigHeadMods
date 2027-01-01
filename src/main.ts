@@ -514,7 +514,8 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const dataUrl = m.cover ? coverDataMap[m.cover] : undefined;
     const coverImg = dataUrl ? `<img class="mod-cover-img" src="${dataUrl}" decoding="async" alt="" />` : "";
     const footBtns = actionBtnHtml(r, "card");
-    return `<div class="mod-card" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
+    const instCls = r.loc !== "未安装" ? "is-installed" : "is-uninstalled";
+    return `<div class="mod-card ${instCls}" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
       <div class="mod-cover cover-${theme}">
         ${coverImg}
         <span class="cover-watermark">${escapeHtml(modWatermark(m))}</span>
@@ -550,7 +551,7 @@ function renderRows() {
   } else {
     body.innerHTML = list
       .map((r) => {
-        const cls = "mod-row";
+        const cls = "mod-row " + (r.loc !== "未安装" ? "is-installed" : "is-uninstalled");
         const name = escapeHtml(r.name || r.id) + (overrides[r.id] ? " ✓" : "");
         const desc = (r.desc || "").trim() || "—";
         const rowOps = actionBtnHtml(r, "row");
@@ -917,6 +918,8 @@ function setupClearModsModal() {
   const confirmBtn = document.getElementById("btn-cm-confirm") as HTMLButtonElement;
   const cancelBtn = document.getElementById("btn-cm-cancel") as HTMLButtonElement;
   const backupChk = document.getElementById("chk-cm-backup") as HTMLInputElement;
+  const loaderChk = document.getElementById("chk-cm-loaders") as HTMLInputElement;
+  const keepDescEl = document.getElementById("cm-keep-desc")!;
   const previewActions = document.getElementById("cm-preview-actions")!;
   const doneActions = document.getElementById("cm-done-actions")!;
   const openBackupBtn = document.getElementById("btn-cm-open-backup") as HTMLButtonElement;
@@ -938,6 +941,9 @@ function setupClearModsModal() {
     targetEl.textContent = target;
     const base = target.replace(/[\\/]+$/, "");
     savePathsEl.textContent = `${base}\\plugins\\（Modmee 的 modmee.ini、modmee_*.txt 外观存档等）\n${base}\\mods\\（各模组子目录内的配置/存档）`;
+    keepDescEl.textContent = loaderChk.checked
+      ? "• 本次连同前置框架一起清除：mods/ 与 scripts/ 全部内容、根目录 ViceHook/VISE 核心（含官方清单内文件）都会删；仍保留启动器、F10 汉化、运行库与下载缓存。"
+      : "• 已选择保留前置：保留 ViceHook / VISE 前置核心与自带库、启动器本体、F10 汉化、运行库、下载缓存与游戏本体。";
     summaryEl.textContent = "正在统计待清理内容…";
     listEl.textContent = "";
     previewActions.classList.remove("hidden");
@@ -946,7 +952,7 @@ function setupClearModsModal() {
     confirmBtn.textContent = "确认全部清除";
     modal.classList.remove("hidden");
     try {
-      const r = await invoke<ClearModsResp>("clear_all_mods", { target, dryRun: true });
+      const r = await invoke<ClearModsResp>("clear_all_mods", { target, dryRun: true, includeLoaders: loaderChk.checked });
       if (modal.classList.contains("hidden")) return;
       lastPlanCount = r.itemCount;
       lastPlanSize = r.sizeMb;
@@ -968,6 +974,11 @@ function setupClearModsModal() {
   backupChk.addEventListener("change", () => {
     if (lastPlanCount > 0 && previewActions && !previewActions.classList.contains("hidden")) {
       summaryEl.textContent = `待清理：${lastPlanCount} 个顶层项，约 ${lastPlanSize} MB（自动备份配置/存档：${backupChk.checked ? "已开启，推荐" : "已关闭"}）`;
+    }
+  });
+  loaderChk.addEventListener("change", () => {
+    if (!clearing && previewTarget && !previewActions.classList.contains("hidden") && !modal.classList.contains("hidden")) {
+      void openPreview(previewTarget);
     }
   });
 
@@ -1001,7 +1012,7 @@ function setupClearModsModal() {
     confirmBtn.textContent = "正在备份并清除…";
     try {
       const r = await invoke<ClearModsResp>("clear_all_mods", {
-        target: previewTarget, dryRun: false, backup: backupChk.checked,
+        target: previewTarget, dryRun: false, backup: backupChk.checked, includeLoaders: loaderChk.checked,
       });
       lastBackupDir = r.backupDir || "";
       appendLog(`========== 一键清除所有 Mod：${previewTarget} ==========`);
@@ -1053,6 +1064,210 @@ function setupClearModsModal() {
   modal.addEventListener("mousedown", (e) => { if (e.target === modal) close(); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+  });
+}
+
+type BackupItem = { name: string; modifiedMs: number; fileCount: number; bytes: number; files: string[] };
+type RestoreResp = { restored: number; skipped: number; failed: string[]; failedTotal: number };
+
+function setupBackupRestoreModal() {
+  const modal = document.getElementById("backup-modal")!;
+  const targetEl = document.getElementById("br-target")!;
+  const listEl = document.getElementById("br-list")!;
+  const filesEl = document.getElementById("br-files")!;
+  const filterInput = document.getElementById("br-filter") as HTMLInputElement;
+  const chkAll = document.getElementById("chk-br-all") as HTMLInputElement;
+  const chkOverwrite = document.getElementById("chk-br-overwrite") as HTMLInputElement;
+  const countEl = document.getElementById("br-count")!;
+  const summaryEl = document.getElementById("br-summary")!;
+  const restoreBtn = document.getElementById("btn-br-restore") as HTMLButtonElement;
+
+  let backups: BackupItem[] = [];
+  let selectedName = "";
+  let checkedSet = new Set<string>();
+  let restoring = false;
+
+  const curTarget = () => inputVals().target.trim().replace(/[\\/]+$/, "");
+
+  function visibleFiles(): string[] {
+    const q = filterInput.value.trim().toLowerCase();
+    const b = backups.find((x) => x.name === selectedName);
+    if (!b) return [];
+    return q ? b.files.filter((f) => f.toLowerCase().includes(q)) : b.files;
+  }
+
+  function syncToolbar() {
+    const vis = visibleFiles();
+    const checkedVis = vis.filter((f) => checkedSet.has(f)).length;
+    chkAll.checked = vis.length > 0 && checkedVis === vis.length;
+    countEl.textContent = `已选 ${checkedSet.size} 项`;
+  }
+
+  function renderFiles() {
+    const vis = visibleFiles();
+    filesEl.textContent = "";
+    if (vis.length === 0) {
+      const d = document.createElement("div");
+      d.className = "path-note";
+      d.textContent = selectedName ? "没有符合筛选条件的文件。" : "请选择上方的一份备份。";
+      filesEl.appendChild(d);
+    }
+    for (const rel of vis) {
+      const lab = document.createElement("label");
+      lab.className = "br-file-row";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checkedSet.has(rel);
+      cb.addEventListener("change", () => {
+        if (cb.checked) checkedSet.add(rel); else checkedSet.delete(rel);
+        syncToolbar();
+      });
+      const span = document.createElement("span");
+      span.textContent = rel;
+      lab.appendChild(cb);
+      lab.appendChild(span);
+      filesEl.appendChild(lab);
+    }
+    syncToolbar();
+  }
+
+  function renderList() {
+    listEl.textContent = "";
+    for (const b of backups) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "br-row" + (b.name === selectedName ? " active" : "");
+      const left = document.createElement("div");
+      left.className = "br-row-main";
+      const t1 = document.createElement("div");
+      t1.textContent = b.modifiedMs ? new Date(b.modifiedMs).toLocaleString("zh-CN", { hour12: false }) : b.name;
+      const t2 = document.createElement("div");
+      t2.className = "br-row-sub";
+      t2.textContent = b.name;
+      left.appendChild(t1);
+      left.appendChild(t2);
+      const right = document.createElement("span");
+      right.className = "br-row-n";
+      right.textContent = `${b.fileCount} 个文件 · ${(b.bytes / 1024).toFixed(1)} KB`;
+      row.appendChild(left);
+      row.appendChild(right);
+      row.addEventListener("click", () => {
+        selectedName = b.name;
+        checkedSet = new Set(b.files);
+        summaryEl.textContent = "";
+        renderList();
+        renderFiles();
+      });
+      listEl.appendChild(row);
+    }
+  }
+
+  async function loadBackups() {
+    const target = inputVals().target.trim();
+    targetEl.textContent = target || "（未设置安装目录）";
+    summaryEl.textContent = "";
+    restoreBtn.disabled = true;
+    try {
+      if (!target) throw new Error("请先选择安装目录");
+      backups = await invoke<BackupItem[]>("list_cleanup_backups", { target });
+      const exists = backups.some((b) => b.name === selectedName);
+      selectedName = exists ? selectedName : (backups[0]?.name || "");
+      const cur = backups.find((b) => b.name === selectedName);
+      checkedSet = new Set(cur ? cur.files : []);
+      if (backups.length === 0) {
+        listEl.textContent = "";
+        const d = document.createElement("div");
+        d.className = "path-note";
+        d.textContent = "暂无历史备份。执行「一键清除所有 Mod」并勾选「清除前自动备份」后，备份会出现在这里（位置：安装目录\\.bhm-cleanup-backup）。";
+        listEl.appendChild(d);
+        renderFiles();
+        summaryEl.textContent = "没有找到可恢复的备份记录。";
+        return;
+      }
+      renderList();
+      renderFiles();
+      restoreBtn.disabled = false;
+    } catch (e) {
+      backups = [];
+      listEl.textContent = "";
+      renderFiles();
+      summaryEl.textContent = `读取备份失败：${e}`;
+      setStatus(`读取备份列表失败: ${e}`);
+    }
+  }
+
+  function openModal() {
+    modal.classList.remove("hidden");
+    void loadBackups();
+  }
+  const close = () => {
+    if (!restoring) modal.classList.add("hidden");
+  };
+
+  document.getElementById("btn-backup-restore")!.addEventListener("click", openModal);
+  document.getElementById("btn-cm-restore-entry")!.addEventListener("click", () => {
+    document.getElementById("clear-mods-modal")!.classList.add("hidden");
+    openModal();
+  });
+  document.getElementById("btn-br-close")!.addEventListener("click", close);
+  document.getElementById("btn-br-cancel")!.addEventListener("click", close);
+  modal.addEventListener("mousedown", (e) => { if (e.target === modal) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+  });
+
+  document.getElementById("btn-br-open-dir")!.addEventListener("click", async () => {
+    const base = curTarget();
+    if (!base) { setStatus("请先选择安装目录"); return; }
+    const p = base + "\\.bhm-cleanup-backup";
+    try { await invoke("open_folder", { path: p }); }
+    catch { setStatus(`备份目录尚未创建：${p}`); }
+  });
+
+  filterInput.addEventListener("input", renderFiles);
+  chkAll.addEventListener("change", () => {
+    for (const f of visibleFiles()) {
+      if (chkAll.checked) checkedSet.add(f); else checkedSet.delete(f);
+    }
+    renderFiles();
+  });
+
+  restoreBtn.addEventListener("click", async () => {
+    if (restoring || !selectedName) return;
+    const files = Array.from(checkedSet);
+    if (files.length === 0) {
+      summaryEl.textContent = "请先勾选要恢复的文件（或在上方筛选后点「全选当前显示」）。";
+      return;
+    }
+    restoring = true;
+    restoreBtn.disabled = true;
+    restoreBtn.textContent = "正在恢复…";
+    const target = inputVals().target.trim();
+    const bname = selectedName;
+    try {
+      const r = await invoke<RestoreResp>("restore_cleanup_backup", {
+        target, backupName: bname, files, overwrite: chkOverwrite.checked,
+      });
+      appendLog(`========== 恢复备份：${bname} ==========`);
+      appendLog(`[恢复备份] 完成：成功恢复 ${r.restored} 个文件，跳过已存在 ${r.skipped} 个，失败 ${r.failedTotal} 个`);
+      for (const f of r.failed) appendLog(`  · 恢复失败 ${f}`);
+      const lines = [
+        `恢复完成：成功写入 ${r.restored} 个文件` + (r.skipped > 0 ? `，跳过已存在文件 ${r.skipped} 个（想覆盖请勾选下方「覆盖」后再点恢复）` : "") + (r.failedTotal > 0 ? `，失败 ${r.failedTotal} 个` : ""),
+        r.restored > 0 ? "提示：恢复的是配置/存档文件；若对应 Mod 程序已删，重装一次该 Mod 即可继承这些设置，重启游戏后生效。" : "",
+      ].filter(Boolean);
+      if (r.failed.length > 0) lines.push(r.failed.join("\n"));
+      summaryEl.textContent = lines.join("\n");
+      setStatus(`备份恢复完成：成功 ${r.restored} 个，跳过 ${r.skipped} 个，失败 ${r.failedTotal} 个`);
+      await scanLocal();
+    } catch (e) {
+      summaryEl.textContent = `恢复失败：${e}`;
+      appendLog(`[恢复备份] 出错：${e}`);
+      setStatus(`恢复备份失败: ${e}`);
+    } finally {
+      restoring = false;
+      restoreBtn.disabled = false;
+      restoreBtn.textContent = "恢复选中文件";
+    }
   });
 }
 
@@ -1849,7 +2064,9 @@ function fillDetailDrawer(id: string) {
     (coverData ? `<img class="mod-cover-img" src="${coverData}" decoding="async" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2" />` : "") +
     `<span class="dd-cover-tag" id="dd-cover-tag">${escapeHtml(cat)}</span><span class="dd-cover-watermark" id="dd-cover-watermark" style="position:relative;z-index:1">${wm}</span>`;
   document.getElementById("dd-cat")!.textContent = cat;
-  document.getElementById("dd-status")!.textContent = r.text;
+  const stEl = document.getElementById("dd-status")!;
+  stEl.textContent = r.text;
+  stEl.className = "dd-meta-v dd-status-pill " + (r.text === "未安装" ? "dd-pill-dim" : r.text === "可更新" ? "dd-pill-bright" : "dd-pill-rose");
   document.getElementById("dd-type")!.textContent = m.type === "installer" ? "安装程序" : "ZIP 压缩包";
   document.getElementById("dd-loc")!.textContent = r.loc;
   document.getElementById("dd-onl")!.textContent = r.onl;
@@ -2185,6 +2402,7 @@ async function init() {
   setupWindowControls();
   setupMilkTeaModal();
   setupClearModsModal();
+  setupBackupRestoreModal();
   setupTabs();
   setupUiEvents();
   bindUtilityActions();
