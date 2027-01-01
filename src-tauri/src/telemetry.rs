@@ -80,6 +80,42 @@ pub fn maybe_send_startup_heartbeat(cfg_lock: &Mutex<AppConfig>, mf: &Value) {
     post_in_background(heartbeat_url(mf), payload);
 }
 
+pub async fn fetch_mod_heat(
+    mf: &Value,
+    proxy: &str,
+) -> Result<std::collections::HashMap<String, u64>, String> {
+    let custom = mf
+        .get("stats")
+        .and_then(|s| s.get("heat_url"))
+        .and_then(|u| u.as_str())
+        .unwrap_or("");
+    let url = if custom.starts_with("http://") || custom.starts_with("https://") {
+        custom.to_string()
+    } else {
+        heartbeat_url(mf).replace("/api/heartbeat", "/api/mod-heat")
+    };
+    let client = async_client(proxy)?;
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| format!("获取热度失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("获取热度失败 HTTP {}", resp.status().as_u16()));
+    }
+    let v: Value = resp.json().await.map_err(|e| format!("解析热度失败: {e}"))?;
+    let mut out = std::collections::HashMap::new();
+    if let Some(obj) = v.get("counts").and_then(|c| c.as_object()) {
+        for (k, val) in obj {
+            if let Some(n) = val.as_u64() {
+                out.insert(k.clone(), n);
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn report_run_results(
     shared_cfg: &Mutex<AppConfig>,
     mf: &Value,

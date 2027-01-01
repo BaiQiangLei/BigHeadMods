@@ -84,6 +84,7 @@
               <button class="seg-btn filter-btn active" data-filter="全部">浏览</button>
               <button class="seg-btn filter-btn" data-filter="已安装">已安装</button>
               <button class="seg-btn filter-btn" data-filter="可更新">版本更新</button>
+              <button class="seg-btn filter-btn" data-filter="已收藏">已收藏</button>
             </div>
             <div class="market-selects">
               <div class="ndrop" id="ndrop-cat">
@@ -337,7 +338,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.20</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.21</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -474,11 +475,10 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>已安装 / 未安装视觉区分</strong>：封面图片全部保持原样不变；<strong>已安装卡片下半部改为主题玫瑰粉透明毛玻璃 + 粉边高亮</strong>（未安装保持原默认样式），详情抽屉「当前状态」加彩色徽标，列表视图已安装行加淡粉底色，一眼区分装没装。</li>
-            <li><strong>一键清除所有 Mod 增强</strong>：默认连同 ViceHook / VISE 前置框架一起清除（取消勾选可保留前置核心）；明确提示 Modmee 等模组外观存档路径并默认先自动备份到 <code>.bhm-cleanup-backup</code>。</li>
-            <li><strong>新增「备份与恢复」</strong>：卡片常驻入口 + 清除完成页直达；可列出历史备份、按文件勾选（支持筛选后只恢复 Modmee 等指定文件）、默认不覆盖已有同名文件（可勾选覆盖），恢复后自动重新扫描。</li>
-            <li><strong>卸载与版本检测修复</strong>：手动安装或安装记录丢失的模组点「卸载」自动按安装包/检测规则匹配文件卸载（保护其它模组共用文件），不再直接跳过；主程序已删但有残留日志时不再误显示「本地版本已安装」。</li>
-            <li><strong>清单更新</strong>：新增 18+ 的 <strong>OStimGTA 骨骼动画场景框架</strong>（预生成 OStimNG 基础库 981 剪辑/278 场景，内置简中，VISE / ViceHook 双模式直装无需弹安装器）；Kerosene 为纯 ViceHook 模组（装 mods/）。</li>
+            <li><strong>新增模组热度</strong>：卡片封面右下角显示全平台累计安装次数（火苗角标），详情页同步显示热度；排序下拉新增<strong>「热度最高」</strong>（同时修复切换排序后按钮文字不刷新的小问题）。</li>
+            <li><strong>新增模组收藏</strong>：卡片左上角星标一键收藏（详情页也有「收藏此 Mod」按钮），自动记忆收藏状态；顶部筛选新增<strong>「已收藏」</strong>标签，只看收藏的模组。</li>
+            <li><strong>清单新增 JF 原生键鼠与手机触控（v1.6.0）</strong>：原生键鼠直控、小游戏/手机鼠标触控，国内 OSS 直链下载，预写简体中文，游戏内按 F2 打开改键菜单；注意勿与 TrueKeys 同时开启。清单现共 29 个模组。</li>
+            <li><strong>汉化相关</strong>：Modmee 上游官方已整合简体中文词条（主程序自带 4,091 条中文文件），中文语言包卡片保留用于一键自动切换菜单语言为中文。</li>
           </ul>
           <div class="notes-footer">
             <label class="notes-opt" title="默认每次打开工具都会显示本版本的更新说明">
@@ -518,6 +518,7 @@
               <button type="button" class="btn btn-dark" id="btn-dd-local-pkg">指定本地包…</button>
               <button type="button" class="btn btn-dark" id="btn-dd-open-page">打开它的页面</button>
             </div>
+            <button type="button" class="btn btn-dark dd-btn-block" id="btn-dd-fav">☆ 收藏此 Mod</button>
             <button type="button" class="btn btn-dark dd-btn-block dd-btn-danger" id="btn-dd-uninstall">卸载此 Mod</button>
           </div>
         </div>

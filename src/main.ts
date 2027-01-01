@@ -217,6 +217,55 @@ let activeFramework: "vise" | "vicehook" = (() => {
 })();
 let onlyStandalone = false;
 let sortBy = "default";
+
+const FAV_STORAGE_KEY = "bhm.favorites.v1";
+let favMap: Record<string, boolean> = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+})();
+
+function saveFavMap() {
+  try { localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(favMap)); } catch {}
+}
+
+function toggleFavorite(id: string) {
+  if (!id) return;
+  if (favMap[id]) delete favMap[id];
+  else favMap[id] = true;
+  saveFavMap();
+  renderRows();
+}
+
+const HEAT_STORAGE_KEY = "bhm.heat.v1";
+let heatMap: Record<string, number> = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(HEAT_STORAGE_KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+})();
+
+function heatOf(id: string): number {
+  return heatMap[id] || 0;
+}
+
+async function refreshModHeat() {
+  try {
+    const res = await invoke<Record<string, number>>("fetch_mod_heat", { proxy: inputVals().proxy });
+    if (res && typeof res === "object") {
+      heatMap = res;
+      try { localStorage.setItem(HEAT_STORAGE_KEY, JSON.stringify(heatMap)); } catch {}
+      renderRows();
+    }
+  } catch {
+    // 网络不可达时保留上次缓存的热度值，不打断主流程
+  }
+}
 let modViewMode: "grid" | "list" = (() => {
   try { return localStorage.getItem("bhm.modViewMode") === "list" ? "list" : "grid"; } catch { return "grid"; }
 })();
@@ -424,6 +473,7 @@ function visibleRows() {
     if (currentFilter === "已勾选" && !r.checked) return false;
     if (currentFilter === "可更新" && r.text !== "可更新") return false;
     if (currentFilter === "已安装" && r.loc === "未安装") return false;
+    if (currentFilter === "已收藏" && !favMap[r.id]) return false;
     if (activeSource && modSourceLabel(r) !== activeSource) return false;
     if (activeCategory && categoryOf(r) !== activeCategory) return false;
     const reqFw = loaderReqOf(r);
@@ -441,7 +491,8 @@ function visibleRows() {
     }
     return true;
   });
-  if (sortBy === "name") list.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, "zh-CN"));
+  if (sortBy === "heat") list.sort((a, b) => heatOf(b.id) - heatOf(a.id));
+  else if (sortBy === "name") list.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, "zh-CN"));
   else if (sortBy === "installed") list.sort((a, b) => Number(b.loc !== "未安装") - Number(a.loc !== "未安装"));
   else if (sortBy === "update") list.sort((a, b) => Number(b.text === "可更新") - Number(a.text === "可更新"));
   return list;
@@ -458,6 +509,7 @@ function catChoiceList(): { value: string; label: string }[] {
 
 const SORT_CHOICES = [
   { value: "default", label: "默认顺序" },
+  { value: "heat", label: "热度最高" },
   { value: "name", label: "名称 A-Z" },
   { value: "installed", label: "已安装优先" },
   { value: "update", label: "可更新优先" },
@@ -502,7 +554,12 @@ function renderSourcePills() {
 function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
   const grid = document.getElementById("mod-grid")!;
   if (list.length === 0) {
-    grid.innerHTML = `<div class="empty-grid">${modDefs.length === 0 ? "正在加载模组清单…" : "当前筛选条件下没有匹配的 Mod，试试清空搜索或切换来源/分类。"}</div>`;
+    const emptyMsg = modDefs.length === 0
+      ? "正在加载模组清单…"
+      : currentFilter === "已收藏"
+        ? "还没有收藏的模组，点击卡片左上角的星标或详情页里的「收藏此 Mod」即可加入收藏。"
+        : "当前筛选条件下没有匹配的 Mod，试试清空搜索或切换来源/分类。";
+    grid.innerHTML = `<div class="empty-grid">${emptyMsg}</div>`;
     return;
   }
   grid.innerHTML = list.map((r) => {
@@ -515,11 +572,17 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
     const coverImg = dataUrl ? `<img class="mod-cover-img" src="${dataUrl}" decoding="async" alt="" />` : "";
     const footBtns = actionBtnHtml(r, "card");
     const instCls = r.loc !== "未安装" ? "is-installed" : "is-uninstalled";
+    const isFav = Boolean(favMap[r.id]);
+    const favBtnHtml = `<button type="button" class="card-fav-btn${isFav ? " active" : ""}" data-fav-id="${escapeHtml(r.id)}" title="${isFav ? "取消收藏" : "收藏此 Mod"}" aria-label="${isFav ? "取消收藏" : "收藏此 Mod"}"><svg width="15" height="15" viewBox="0 0 24 24" fill="${isFav ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.8l2.85 5.78 6.38.93-4.62 4.5 1.09 6.35L12 17.36l-5.7 3 1.09-6.35-4.62-4.5 6.38-.93z"/></svg></button>`;
+    const heat = heatOf(r.id);
+    const heatHtml = `<span class="card-heat-badge" title="累计安装 ${heat} 次（全平台用户安装成功次数）"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg><span>${heat}</span></span>`;
     return `<div class="mod-card ${instCls}" data-card-id="${escapeHtml(r.id)}" title="点击查看详情与完整按键说明">
       <div class="mod-cover cover-${theme}">
         ${coverImg}
         <span class="cover-watermark">${escapeHtml(modWatermark(m))}</span>
+        ${favBtnHtml}
         <span class="cover-cat">${escapeHtml(cat)}</span>
+        ${heatHtml}
         <span class="card-status-pill ${r.cls}">${escapeHtml(r.text)}</span>
       </div>
       <div class="mod-card-body">
@@ -541,6 +604,7 @@ function renderGrid(list: ReturnType<typeof rowDisplay>[]) {
 function renderRows() {
   saveCheckedMap();
   updateInstallBtn();
+  renderNiceDropMenus();
   renderSourcePills();
   renderFrameworkButtons();
   const body = document.getElementById("list-body")!;
@@ -556,7 +620,7 @@ function renderRows() {
         const desc = (r.desc || "").trim() || "—";
         const rowOps = actionBtnHtml(r, "row");
         return `<div class="${cls}" data-id="${r.id}">
-          <div class="cell-name" title="${escapeHtml(name)}">${name}<span class="prereq-inline ${prereqBadgeInfo(r).cls}" title="${escapeHtml(prereqBadgeInfo(r).tip)}">${escapeHtml(prereqBadgeInfo(r).label)}</span></div>
+          <div class="cell-name" title="${escapeHtml(name)}">${name}<span class="row-heat-inline" title="累计安装 ${heatOf(r.id)} 次">热度 ${heatOf(r.id)}</span><span class="prereq-inline ${prereqBadgeInfo(r).cls}" title="${escapeHtml(prereqBadgeInfo(r).tip)}">${escapeHtml(prereqBadgeInfo(r).label)}</span></div>
           <div class="cell-desc" title="${escapeHtml(desc)}">${escapeHtml(desc)}</div>
           <div title="${escapeHtml(r.loc)}">${escapeHtml(r.loc)}</div>
           <div title="${escapeHtml(r.onl)}">${escapeHtml(r.onl)}</div>
@@ -706,6 +770,7 @@ async function loadAll() {
     syncCategoryOptions();
     renderRows();
     void hydrateCovers();
+    void refreshModHeat();
     setStatus(`清单已加载，共 ${modDefs.length} 项`);
     void checkAppUpdate(true);
     await scanLocal();
@@ -1997,6 +2062,7 @@ async function setupBackendListeners() {
     appendLog(`========== ${ev.payload.message} ==========`);
     await scanLocal();
     await refreshOnline(false);
+    setTimeout(() => { void refreshModHeat(); }, 2500);
   });
 }
 
@@ -2073,7 +2139,13 @@ function fillDetailDrawer(id: string) {
   document.getElementById("dd-source")!.textContent = srcLabel;
   document.getElementById("dd-desc")!.textContent = (effectiveForMode(m).desc || m.desc || "暂无介绍").trim();
 
+  const favBtn = document.getElementById("btn-dd-fav") as HTMLButtonElement;
+  const isFav = Boolean(favMap[m.id]);
+  favBtn.textContent = isFav ? "已收藏（点击取消）" : "☆ 收藏此 Mod";
+  favBtn.classList.toggle("is-fav", isFav);
+
   const extra: string[] = [];
+  extra.push(`累计热度：${heatOf(m.id)} 次安装`);
   extra.push(`前置分类：${escapeHtml(prereqBadgeInfo(m).label)}`);
   if (m.requires && m.requires.length > 0) {
     const reqNames = m.requires.map((rid) => modDefs.find((x) => x.id === rid)?.name || rid);
@@ -2255,6 +2327,12 @@ function bindMarketActions() {
 
   document.getElementById("mod-grid")!.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
+    const favBtn = target.closest<HTMLButtonElement>("[data-fav-id]");
+    if (favBtn) {
+      e.stopPropagation();
+      toggleFavorite(favBtn.dataset.favId!);
+      return;
+    }
     const actionBtn = target.closest<HTMLButtonElement>("[data-card-action]");
     if (actionBtn) {
       e.stopPropagation();
@@ -2293,6 +2371,9 @@ function bindMarketActions() {
   });
   document.getElementById("btn-dd-local-pkg")!.addEventListener("click", () => {
     if (detailModId) void chooseLocalOverrideForId(detailModId);
+  });
+  document.getElementById("btn-dd-fav")!.addEventListener("click", () => {
+    if (detailModId) toggleFavorite(detailModId);
   });
   document.getElementById("btn-dd-open-page")!.addEventListener("click", async () => {
     const m = modDefs.find((x) => x.id === detailModId);
@@ -2415,7 +2496,7 @@ async function init() {
     document.getElementById("ver-badge")!.textContent = `v${ver}`;
     setupReleaseNotesModal(ver);
   } catch {
-    setupReleaseNotesModal("0.4.17");
+    setupReleaseNotesModal("0.4.21");
   }
 
   try {

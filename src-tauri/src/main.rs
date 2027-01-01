@@ -133,6 +133,12 @@ fn save_settings(state: State<'_, Arc<Shared>>, target: String, proxy: String, m
 }
 
 #[tauri::command]
+async fn fetch_mod_heat(state: State<'_, Arc<Shared>>, proxy: String) -> Result<HashMap<String, u64>, String> {
+    let mf = state.manifest.lock().unwrap().clone().unwrap_or_else(|| json!({}));
+    telemetry::fetch_mod_heat(&mf, &proxy).await
+}
+
+#[tauri::command]
 async fn load_manifest(
     app: AppHandle,
     state: State<'_, Arc<Shared>>,
@@ -989,6 +995,7 @@ fn main() {
             selfupdate::apply_app_update,
             get_settings,
             save_settings,
+            fetch_mod_heat,
             load_manifest,
             sources_get,
             sources_add,

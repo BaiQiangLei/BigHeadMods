@@ -3089,3 +3089,76 @@ html, body {
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #cfc2e8;
 }
+
+#filters .filter-btn {
+  padding: 7px 14px;
+}
+
+.card-fav-btn {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 6, 22, 0.68);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #efe6ff;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.card-fav-btn:hover {
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.7);
+  background: rgba(30, 20, 48, 0.88);
+  transform: scale(1.06);
+}
+
+.card-fav-btn.active {
+  color: #ffd166;
+  background: rgba(74, 48, 12, 0.78);
+  border-color: rgba(255, 209, 102, 0.78);
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.22);
+}
+
+.card-heat-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(10, 6, 22, 0.68);
+  backdrop-filter: blur(8px);
+  color: #ffb86c;
+  pointer-events: auto;
+}
+
+.row-heat-inline {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  color: #ffb86c;
+  background: rgba(255, 184, 108, 0.12);
+}
+
+#btn-dd-fav.is-fav {
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.65);
+  background: rgba(74, 48, 12, 0.45);
+}
