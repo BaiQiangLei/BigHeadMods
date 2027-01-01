@@ -2691,10 +2691,18 @@ html, body {
 .btn-danger {
   background: linear-gradient(135deg, #e85c6c 0%, #c73c56 100%);
   color: #ffffff;
+  padding: 9px 20px;
+  font-size: 13px;
+  box-shadow: 0 4px 14px rgba(200, 60, 86, 0.2);
 }
 
 .btn-danger:hover {
   filter: brightness(1.08);
+}
+
+.btn-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .clear-mods-card {
