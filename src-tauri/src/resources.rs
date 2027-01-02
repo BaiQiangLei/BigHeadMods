@@ -13,9 +13,19 @@ struct ResourceProvider {
 
 const PROVIDERS: &[ResourceProvider] = &[
     ResourceProvider {
-        id: "vise",
-        api: "https://api.github.com/repos/letilav0/VISE/releases?per_page=10",
-        page: "https://github.com/letilav0/VISE/releases",
+        id: "vc",
+        api: "https://git.gtahub.st/api/v1/repos/ClemEsBot1/vodka-continued/releases?limit=10",
+        page: "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases",
+    },
+    ResourceProvider {
+        id: "cnf",
+        api: "https://git.gtahub.st/api/v1/repos/recklessfish/CNF-Larp/releases?limit=10",
+        page: "https://git.gtahub.st/recklessfish/CNF-Larp/releases",
+    },
+    ResourceProvider {
+        id: "tequila",
+        api: "https://api.github.com/repos/recompdev/tequila/releases?per_page=10",
+        page: "https://github.com/recompdev/tequila/releases",
     },
     ResourceProvider {
         id: "lmp",
@@ -26,21 +36,6 @@ const PROVIDERS: &[ResourceProvider] = &[
         id: "lmb",
         api: "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=10",
         page: "https://github.com/larp-more-better/larp-more-better/releases",
-    },
-    ResourceProvider {
-        id: "tequila",
-        api: "https://api.github.com/repos/recompdev/tequila/releases?per_page=10",
-        page: "https://github.com/recompdev/tequila/releases",
-    },
-    ResourceProvider {
-        id: "cnf",
-        api: "https://git.gtahub.st/api/v1/repos/recklessfish/CNF-Larp/releases?limit=10",
-        page: "https://git.gtahub.st/recklessfish/CNF-Larp/releases",
-    },
-    ResourceProvider {
-        id: "vc",
-        api: "https://git.gtahub.st/api/v1/repos/ClemEsBot1/vodka-continued/releases?limit=10",
-        page: "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases",
     },
     ResourceProvider {
         id: "vodka",

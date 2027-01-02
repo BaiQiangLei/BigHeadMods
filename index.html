@@ -279,7 +279,7 @@
             <div class="resource-title-row">
               <div>
                 <h2>获取资源</h2>
-                <p class="resource-subtitle">官方 Releases 版本直取：启动器、运行器与前置加载器（不含游戏文件）</p>
+                <p class="resource-subtitle">官方 Releases 版本直取：启动器与运行器（不含游戏文件）</p>
               </div>
               <div class="resource-title-actions">
                 <button type="button" class="btn btn-dark btn-sm" id="btn-resource-open-proxy" title="GitHub 或版本接口不通时，在模组管理里配置代理">网络/代理设置</button>
@@ -287,10 +287,9 @@
               </div>
             </div>
             <div class="resource-filter-row">
-              <input id="input-resource-search" class="input resource-search" placeholder="筛选资源（如 VISE、LMP、CNF、Tequila）…" autocomplete="off" />
+              <input id="input-resource-search" class="input resource-search" placeholder="筛选资源（如 Vodka、CNF、LMP、Tequila）…" autocomplete="off" />
               <div class="seg-tabs" id="resource-filter-tabs">
                 <button type="button" class="seg-btn rfilter-btn active" data-rfilter="all">全部</button>
-                <button type="button" class="seg-btn rfilter-btn" data-rfilter="loader">前置与框架</button>
                 <button type="button" class="seg-btn rfilter-btn" data-rfilter="runner">运行器</button>
                 <button type="button" class="seg-btn rfilter-btn" data-rfilter="archive">历史原版</button>
               </div>
@@ -363,7 +362,7 @@
              · 下方提供 Modmee 共存修复、亲密框架开关与加减速 W/S 改键、ExtendedShops 防崩溃优化、快捷打开 plugins / mods 目录等工具。</p>
 
           <h3>7. 获取资源页</h3>
-          <p>「获取资源」自动读取 VISE、LMP（LarpCity）、LMB、Tequila、CNF、Vodka Continued、VODKA 原版的官方发布版本。点击版本行展开文件，支持<strong>工具内直接下载</strong>（显示在运行日志中并自动重试）与<strong>浏览器下载</strong>；下载目录可自选并会记住。GitHub 或版本接口读取失败时，可在「网络/代理设置」配置代理后重试，或直接点「官方发布页」。</p>
+          <p>「获取资源」按顺序收录 Vodka Continued、CNF、Tequila、LMP（LarpCity）、LMB、VODKA 原版的官方发布版本。每个项目用<strong>版本下拉框</strong>切换多版本，默认只显示所选版本的文件；支持<strong>工具内直接下载</strong>（显示在运行日志中并自动重试）与<strong>浏览器下载</strong>，下载目录可自选并会记住。版本接口读取失败时，可在「网络/代理设置」配置代理后重试，或直接点「官方发布页」。</p>
 
           <h3>8. 下载缓存位置</h3>
           <p>模组和运行库的压缩包统一缓存在安装目录下的 <code>.mod-pack-cache</code> 隐藏文件夹（命中缓存不重复下载），解压后直接写入启动器对应目录。卡片封面图缓存在 <code>%APPDATA%\BigHeadMods\cover-cache</code>，首次下载后离线也能秒开。</p>
@@ -376,7 +375,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.22</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.23</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -513,7 +512,8 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>新增「获取资源」页</strong>：在「实用功能」右侧新增官方资源入口，收录 <strong>VISE、LMP（LarpCity）、LMB、Tequila、CNF、Vodka Continued、VODKA 原版</strong>的最近官方版本；自动展开最新版，支持按类型筛选、工具内一键下载、浏览器下载、自定义下载目录、版本发布页直达，并跟随现有代理设置。</li>
+            <li><strong>「获取资源」页精简与重排</strong>：去掉 VISE，只保留启动器与运行器；顺序为 <strong>Vodka Continued → CNF → Tequila → LMP → LMB → VODKA 原版</strong>。多版本改为下拉选择，默认只展示当前所选版本的文件，界面更紧凑。</li>
+            <li><strong>官方资源直取</strong>：支持工具内一键下载、浏览器下载、自定义下载目录、官方发布页直达、类型筛选，并跟随现有代理设置。</li>
             <li><strong>模组热度与收藏</strong>：卡片封面显示全平台累计安装次数（火苗角标），支持「热度最高」排序；卡片星标一键收藏，筛选栏可只看「已收藏」。</li>
             <li><strong>新增模组收藏</strong>：卡片左上角星标一键收藏（详情页也有「收藏此 Mod」按钮），自动记忆收藏状态；顶部筛选新增<strong>「已收藏」</strong>标签，只看收藏的模组。</li>
             <li><strong>清单新增 JF 原生键鼠与手机触控（v1.6.0）</strong>：原生键鼠直控、小游戏/手机鼠标触控，国内 OSS 直链下载，预写简体中文，游戏内按 F2 打开改键菜单；注意勿与 TrueKeys 同时开启。清单现共 29 个模组。</li>

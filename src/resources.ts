@@ -19,7 +19,7 @@ interface ResourceProviderDef {
   id: string;
   title: string;
   badge: string;
-  group: "loader" | "runner" | "archive";
+  group: "runner" | "archive";
   desc: string;
   note: string;
   pageUrl: string;
@@ -40,13 +40,31 @@ interface ResourceDeps {
 
 const PROVIDERS: ResourceProviderDef[] = [
   {
-    id: "vise",
-    title: "VISE 前置框架",
-    badge: "前置加载器",
-    group: "loader",
-    desc: "VI Script Extender，模组与脚本的前置运行环境。常规 Windows 使用选 Runner-Bundle；Manager / Kelvaroq / SDK 按用途选择。",
-    note: "安装包请解压到独立空文件夹后按官方脚本安装，不要直接解压进启动器的 mods 目录。",
-    pageUrl: "https://github.com/letilav0/VISE/releases",
+    id: "vc",
+    title: "Vodka Continued",
+    badge: "运行器",
+    group: "runner",
+    desc: "Vodka 的持续维护分支（ClemEsBot1）。Windows 选 vodka-continued-win64.zip；带 beta / 预发布标识的版本会单独标记。",
+    note: "更新前建议先备份存档与自定义配置。",
+    pageUrl: "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases",
+  },
+  {
+    id: "cnf",
+    title: "CNF（CNF-Larp 原版）",
+    badge: "运行器",
+    group: "runner",
+    desc: "recklessfish 维护的 CNF-Larp / CNF v2 官方预编译版本，含新版 cnf.exe 构建与早期 larp.zip 包。",
+    note: "部分 CNF v2 资产位于官方关联的 cnf-v2 仓库，下载链接以发布接口返回为准。",
+    pageUrl: "https://git.gtahub.st/recklessfish/CNF-Larp/releases",
+  },
+  {
+    id: "tequila",
+    title: "Tequila 运行器",
+    badge: "运行器",
+    group: "runner",
+    desc: "VODKA 系的 Tequila 分支，通常选 tequila-win64.zip。版本与模组前置关系请结合「模组管理」里的要求判断。",
+    note: "下载完成后解压到独立目录，启动器文件名以包内说明为准。",
+    pageUrl: "https://github.com/recompdev/tequila/releases",
   },
   {
     id: "lmp",
@@ -65,33 +83,6 @@ const PROVIDERS: ResourceProviderDef[] = [
     desc: "Larp More Better 运行器。首次安装选完整包；文件名含 drop-in 的小包只用于说明中指定的旧版本升级。",
     note: "完整包体积约 200 MB 以上，下载完成后请解压到独立目录。",
     pageUrl: "https://github.com/larp-more-better/larp-more-better/releases",
-  },
-  {
-    id: "tequila",
-    title: "Tequila 运行器",
-    badge: "运行器",
-    group: "runner",
-    desc: "VODKA 系的 Tequila 分支，通常选 tequila-win64.zip。版本与模组前置关系请结合「模组管理」里的要求判断。",
-    note: "下载完成后解压到独立目录，启动器文件名以包内说明为准。",
-    pageUrl: "https://github.com/recompdev/tequila/releases",
-  },
-  {
-    id: "cnf",
-    title: "CNF（CNF-Larp 原版）",
-    badge: "运行器",
-    group: "runner",
-    desc: "recklessfish 维护的 CNF-Larp / CNF v2 官方预编译版本，含新版 cnf.exe 构建与早期 larp.zip 包。",
-    note: "部分 CNF v2 资产位于官方关联的 cnf-v2 仓库，下载链接以发布接口返回为准。",
-    pageUrl: "https://git.gtahub.st/recklessfish/CNF-Larp/releases",
-  },
-  {
-    id: "vc",
-    title: "Vodka Continued",
-    badge: "运行器",
-    group: "runner",
-    desc: "Vodka 的持续维护分支（ClemEsBot1）。Windows 选 vodka-continued-win64.zip；带 beta / 预发布标识的版本会单独标记。",
-    note: "更新前建议先备份存档与自定义配置。",
-    pageUrl: "https://git.gtahub.st/ClemEsBot1/vodka-continued/releases",
   },
   {
     id: "vodka",
@@ -115,10 +106,6 @@ function esc(s: unknown): string {
 
 function assetKey(url: string) {
   return url;
-}
-
-function releaseKey(pid: string, tag: string) {
-  return `${pid}::${tag}`;
 }
 
 function fmtSize(size: number) {
@@ -177,8 +164,7 @@ export function setupResourcesPage(deps: ResourceDeps) {
   const dirInput = document.getElementById("input-resource-dir") as HTMLInputElement;
   const summaryEl = document.getElementById("resource-summary")!;
   const states: Record<string, ResourceProviderState> = {};
-  const expanded = new Set<string>();
-  const defaultExpandedDone = new Set<string>();
+  const selectedIndex: Record<string, number> = {};
   const downloading = new Set<string>();
   const downloadedPaths = new Map<string, string>();
   let filter = "all";
@@ -228,25 +214,36 @@ export function setupResourcesPage(deps: ResourceDeps) {
     </div>`;
   }
 
-  function releaseHtml(rel: ResourceRelease, pid: string, idx: number): string {
-    const key = releaseKey(pid, rel.tag);
-    const open = expanded.has(key);
+  function selectedVersionHtml(rel: ResourceRelease, pid: string, idx: number, total: number): string {
     const assets = visibleAssets(rel, pid);
     const date = rel.date ? rel.date.slice(0, 10) : "";
-    return `<div class="resource-release">
-      <div class="resource-release-head">
-        <button type="button" class="resource-release-toggle" data-res-act="toggle" data-key="${esc(key)}" data-pid="${esc(pid)}">
-          <span class="resource-caret">${open ? "▾" : "▸"}</span>
+    return `<div class="resource-selected-box">
+      <div class="resource-selected-head">
+        <div class="resource-selected-tags">
           <span class="resource-tag-name">${esc(rel.tag)}</span>
           ${idx === 0 ? `<span class="badge b-pink">最新</span>` : ""}
           ${rel.prerelease ? `<span class="badge b-dim">预发布</span>` : ""}
           <span class="resource-rel-date">${esc(date)}</span>
-          <span class="resource-asset-count">${assets.length} 个文件</span>
-        </button>
-        <button type="button" class="btn btn-dark btn-sm" data-res-act="open-url" data-url="${esc(rel.pageUrl)}">发布页</button>
+          <span class="resource-asset-count">共 ${total} 个版本可选 · 当前 ${assets.length} 个文件</span>
+        </div>
+        <button type="button" class="btn btn-dark btn-sm" data-res-act="open-url" data-url="${esc(rel.pageUrl)}">此版本发布页</button>
       </div>
-      ${open ? `<div class="resource-assets">${assets.length ? assets.map((a) => assetHtml(a, pid)).join("") : `<div class="resource-empty">此版本没有筛选出 Windows 安装包资产，可点右侧「发布页」查看全部文件。</div>`}</div>` : ""}
+      <div class="resource-assets">${assets.length ? assets.map((a) => assetHtml(a, pid)).join("") : `<div class="resource-empty">此版本没有筛选出 Windows 安装包资产，可点右侧「此版本发布页」查看全部文件。</div>`}</div>
     </div>`;
+  }
+
+  function versionPickerHtml(st: ResourceProviderState, pid: string): string {
+    const idx = Math.min(selectedIndex[pid] || 0, Math.max(0, st.items.length - 1));
+    const opts = st.items.map((r, i) => {
+      const d = r.date ? r.date.slice(0, 10) : "";
+      const label = `${r.tag}${r.prerelease ? "（预发布）" : ""}${d ? ` · ${d}` : ""}${i === 0 ? " · 最新" : ""}`;
+      return `<option value="${i}" ${i === idx ? "selected" : ""}>${esc(label)}</option>`;
+    }).join("");
+    return `<div class="resource-version-row">
+      <label class="resource-version-label">选择版本</label>
+      <select class="input resource-version-select" data-pid="${esc(pid)}">${opts}</select>
+      <span class="resource-version-count">多版本可选</span>
+    </div>${st.items[idx] ? selectedVersionHtml(st.items[idx], pid, idx, st.items.length) : ""}`;
   }
 
   function cardHtml(p: ResourceProviderDef): string {
@@ -261,7 +258,7 @@ export function setupResourcesPage(deps: ResourceDeps) {
     } else if (st.items.length === 0) {
       body = `<div class="resource-empty">接口返回成功，但没有找到发布版本。可打开官方发布页查看。</div>`;
     } else {
-      body = st.items.map((rel, i) => releaseHtml(rel, p.id, i)).join("");
+      body = versionPickerHtml(st, p.id);
     }
     return `<section class="card resource-card" data-resource-card="${esc(p.id)}">
       <div class="resource-card-head">
@@ -325,10 +322,7 @@ export function setupResourcesPage(deps: ResourceDeps) {
       const res = await invoke<{ items: ResourceRelease[]; pageUrl: string }>("resource_releases", { provider: pid, proxy: deps.proxy() });
       st.items = res.items || [];
       st.status = "ok";
-      if (!defaultExpandedDone.has(pid)) {
-        defaultExpandedDone.add(pid);
-        for (const r of st.items.slice(0, 1)) expanded.add(releaseKey(pid, r.tag));
-      }
+      selectedIndex[pid] = Math.min(selectedIndex[pid] || 0, Math.max(0, st.items.length - 1));
       deps.log(`[获取资源] ${pid} 版本读取成功：${st.items.length} 个版本`);
     } catch (e) {
       st.status = "error";
@@ -379,15 +373,19 @@ export function setupResourcesPage(deps: ResourceDeps) {
     if (act === "refresh") void loadProvider(pid, true);
     else if (act === "open-url") {
       invoke("open_url", { url: btn.dataset.url || "" }).catch((err) => deps.status(String(err)));
-    } else if (act === "toggle") {
-      const key = btn.dataset.key || "";
-      if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
-      renderCard(cardPid);
     } else if (act === "download") {
       void downloadAsset(cardPid, btn.dataset.url || "", btn.dataset.file || "download.zip");
     } else if (act === "browser-dl") {
       invoke("open_url", { url: btn.dataset.url || "" }).catch((err) => deps.status(String(err)));
     }
+  });
+
+  listEl.addEventListener("change", (e) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>(".resource-version-select");
+    if (!sel) return;
+    const pid = sel.dataset.pid || "";
+    selectedIndex[pid] = Number(sel.value) || 0;
+    renderCard(pid);
   });
 
   searchInput.addEventListener("input", applyFilter);
