@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import logoUrl from "./assets/logo.png";
+import { setupResourcesPage } from "./resources";
 import "./styles.css";
 
 const win = getCurrentWindow();
@@ -1458,7 +1459,8 @@ function setupWindowControls() {
   });
 }
 
-const TAB_IDS = ["mods", "tools", "logs", "help"];
+const TAB_IDS = ["mods", "tools", "resources", "logs", "help"];
+let resourcesPage: { onEnter: () => void } | null = null;
 
 function switchToTab(t: string) {
   for (const o of TAB_IDS) {
@@ -1466,6 +1468,7 @@ function switchToTab(t: string) {
     document.getElementById(`view-${o}`)!.classList.toggle("hidden", o !== t);
   }
   if (t === "tools") refreshUtilityStatus();
+  if (t === "resources") resourcesPage?.onEnter();
   if (t === "logs") renderLogView();
 }
 
@@ -2485,6 +2488,16 @@ async function init() {
   setupClearModsModal();
   setupBackupRestoreModal();
   setupTabs();
+  resourcesPage = setupResourcesPage({
+    proxy: () => inputVals().proxy,
+    status: setStatus,
+    log: appendLog,
+    showNetSettings: () => {
+      switchToTab("mods");
+      document.getElementById("net-extra-row")?.classList.remove("hidden");
+      setStatus("请在「网络/清单」里填写代理；获取资源页读取版本与下载都会跟随该设置");
+    },
+  });
   setupUiEvents();
   bindUtilityActions();
   bindLogPageActions();
@@ -2496,7 +2509,7 @@ async function init() {
     document.getElementById("ver-badge")!.textContent = `v${ver}`;
     setupReleaseNotesModal(ver);
   } catch {
-    setupReleaseNotesModal("0.4.21");
+    setupReleaseNotesModal("0.4.22");
   }
 
   try {

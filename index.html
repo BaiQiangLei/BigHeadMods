@@ -15,6 +15,7 @@
         <nav class="nav-pill">
           <button class="nav-btn active" data-tab="mods" id="tab-mods">模组管理</button>
           <button class="nav-btn" data-tab="tools" id="tab-tools">实用功能</button>
+          <button class="nav-btn" data-tab="resources" id="tab-resources">获取资源</button>
           <button class="nav-btn" data-tab="help" id="tab-help">使用说明</button>
           <button class="nav-btn" data-tab="logs" id="tab-logs">运行日志</button>
         </nav>
@@ -272,6 +273,40 @@
         </div>
       </main>
 
+      <main id="view-resources" class="view hidden">
+        <section class="resource-page">
+          <div class="card resource-toolbar-card">
+            <div class="resource-title-row">
+              <div>
+                <h2>获取资源</h2>
+                <p class="resource-subtitle">官方 Releases 版本直取：启动器、运行器与前置加载器（不含游戏文件）</p>
+              </div>
+              <div class="resource-title-actions">
+                <button type="button" class="btn btn-dark btn-sm" id="btn-resource-open-proxy" title="GitHub 或版本接口不通时，在模组管理里配置代理">网络/代理设置</button>
+                <button type="button" class="btn btn-pink btn-sm" id="btn-resource-refresh-all">刷新全部版本</button>
+              </div>
+            </div>
+            <div class="resource-filter-row">
+              <input id="input-resource-search" class="input resource-search" placeholder="筛选资源（如 VISE、LMP、CNF、Tequila）…" autocomplete="off" />
+              <div class="seg-tabs" id="resource-filter-tabs">
+                <button type="button" class="seg-btn rfilter-btn active" data-rfilter="all">全部</button>
+                <button type="button" class="seg-btn rfilter-btn" data-rfilter="loader">前置与框架</button>
+                <button type="button" class="seg-btn rfilter-btn" data-rfilter="runner">运行器</button>
+                <button type="button" class="seg-btn rfilter-btn" data-rfilter="archive">历史原版</button>
+              </div>
+            </div>
+            <div class="resource-dl-row">
+              <label class="lbl">下载目录</label>
+              <input id="input-resource-dir" class="input" autocomplete="off" placeholder="留空则下载到 Downloads\BigHeadMods" />
+              <button type="button" class="btn btn-dark btn-sm" id="btn-resource-dir-browse">浏览…</button>
+              <button type="button" class="btn btn-dark btn-sm" id="btn-resource-dir-open">打开目录</button>
+            </div>
+            <p class="resource-summary" id="resource-summary">进入本页自动读取各项目最近版本；文件来自对应项目官方发布源。</p>
+          </div>
+          <div id="resource-list" class="resource-list"></div>
+        </section>
+      </main>
+
       <main id="view-logs" class="view hidden">
         <section class="log-page-card">
           <div class="log-toolbar">
@@ -297,7 +332,7 @@
       <main id="view-help" class="view hidden">
         <section class="card help-card">
           <h2>BigHeadMods 使用说明</h2>
-          <p class="help-lead">四个顶部标签：<strong>模组管理</strong>（卡片市场）、<strong>实用功能</strong>（F10 汉化与运行库等工具）、<strong>使用说明</strong>、<strong>运行日志</strong>（完整日志查看与导出）。</p>
+          <p class="help-lead">五个顶部标签：<strong>模组管理</strong>（卡片市场）、<strong>实用功能</strong>（F10 汉化与运行库等工具）、<strong>获取资源</strong>（启动器与前置下载）、<strong>使用说明</strong>、<strong>运行日志</strong>（完整日志查看与导出）。</p>
 
           <h3>1. 选择安装目录（所有功能共用）</h3>
           <p>在「模组管理」顶部「安装目录」选择启动器所在文件夹（含 <code>vodka-continued.exe</code>、<code>vodka.exe</code> 或 <code>tequila.exe</code> 的文件夹）。</p>
@@ -327,10 +362,13 @@
              · <strong>Vodka / Tequila F10 中文汉化</strong>：在旁边放 <code>vodka-continued-zh.exe</code> 或 <code>tequila-zh.exe</code> 并让启动器改用它，<strong>原版 exe 不动</strong>，可一键切回原版；同目录 <code>f10_zh.tsv</code> 支持热改补词。切换前请先退出游戏。<br/>
              · 下方提供 Modmee 共存修复、亲密框架开关与加减速 W/S 改键、ExtendedShops 防崩溃优化、快捷打开 plugins / mods 目录等工具。</p>
 
-          <h3>7. 下载缓存位置</h3>
+          <h3>7. 获取资源页</h3>
+          <p>「获取资源」自动读取 VISE、LMP（LarpCity）、LMB、Tequila、CNF、Vodka Continued、VODKA 原版的官方发布版本。点击版本行展开文件，支持<strong>工具内直接下载</strong>（显示在运行日志中并自动重试）与<strong>浏览器下载</strong>；下载目录可自选并会记住。GitHub 或版本接口读取失败时，可在「网络/代理设置」配置代理后重试，或直接点「官方发布页」。</p>
+
+          <h3>8. 下载缓存位置</h3>
           <p>模组和运行库的压缩包统一缓存在安装目录下的 <code>.mod-pack-cache</code> 隐藏文件夹（命中缓存不重复下载），解压后直接写入启动器对应目录。卡片封面图缓存在 <code>%APPDATA%\BigHeadMods\cover-cache</code>，首次下载后离线也能秒开。</p>
 
-          <h3>8. 运行日志与工具自更新</h3>
+          <h3>9. 运行日志与工具自更新</h3>
           <p><strong>点击底部状态栏那行最新日志文字</strong>可直接跳转到「运行日志」页。日志页支持关键词筛选、自动滚动开关、鼠标左键拖选框选文字后按 <code>Ctrl+C</code> 或右键复制（也可点「复制选中」）、复制全部、导出 <code>.txt</code> 和清空。<br/>
              左下角「检查更新」升级工具自身，检测到新版本时变粉显示「升级到 vX.X.X」，点击后自动下载、校验 SHA-256、替换并重启。</p>
         </section>
@@ -338,7 +376,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.21</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.22</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -475,7 +513,8 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>新增模组热度</strong>：卡片封面右下角显示全平台累计安装次数（火苗角标），详情页同步显示热度；排序下拉新增<strong>「热度最高」</strong>（同时修复切换排序后按钮文字不刷新的小问题）。</li>
+            <li><strong>新增「获取资源」页</strong>：在「实用功能」右侧新增官方资源入口，收录 <strong>VISE、LMP（LarpCity）、LMB、Tequila、CNF、Vodka Continued、VODKA 原版</strong>的最近官方版本；自动展开最新版，支持按类型筛选、工具内一键下载、浏览器下载、自定义下载目录、版本发布页直达，并跟随现有代理设置。</li>
+            <li><strong>模组热度与收藏</strong>：卡片封面显示全平台累计安装次数（火苗角标），支持「热度最高」排序；卡片星标一键收藏，筛选栏可只看「已收藏」。</li>
             <li><strong>新增模组收藏</strong>：卡片左上角星标一键收藏（详情页也有「收藏此 Mod」按钮），自动记忆收藏状态；顶部筛选新增<strong>「已收藏」</strong>标签，只看收藏的模组。</li>
             <li><strong>清单新增 JF 原生键鼠与手机触控（v1.6.0）</strong>：原生键鼠直控、小游戏/手机鼠标触控，国内 OSS 直链下载，预写简体中文，游戏内按 F2 打开改键菜单；注意勿与 TrueKeys 同时开启。清单现共 29 个模组。</li>
             <li><strong>汉化相关</strong>：Modmee 上游官方已整合简体中文词条（主程序自带 4,091 条中文文件），中文语言包卡片保留用于一键自动切换菜单语言为中文。</li>

@@ -6,6 +6,7 @@ mod detect;
 mod discover;
 mod engine;
 mod net;
+mod resources;
 mod runtimes;
 mod selfupdate;
 mod tequila;
@@ -1003,6 +1004,9 @@ fn main() {
             sources_set_enabled,
             sources_remove,
             source_test,
+            resources::resource_releases,
+            resources::resource_default_dir,
+            resources::resource_download,
             hydrate_covers,
             scan_local,
             query_online,
