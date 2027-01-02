@@ -423,6 +423,177 @@ fn fetch_fresh_zh_manifest(proxy: &str) -> Option<Value> {
     None
 }
 
+fn read_launcher_config_value() -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(launcher_config_path()).ok()?).ok()
+}
+
+fn launcher_renderer_is_native() -> bool {
+    read_launcher_config_value()
+        .and_then(|v| v.get("launch")?.get("renderer")?.as_str().map(|s| s == "native"))
+        .unwrap_or(false)
+}
+
+fn launcher_cache_dir() -> Option<PathBuf> {
+    if let Some(s) = read_launcher_config_value().and_then(|v| v.get("paths")?.get("cacheDir")?.as_str().map(|s| s.trim().to_string())) {
+        if !s.is_empty() {
+            return Some(PathBuf::from(s));
+        }
+    }
+    let base = std::env::var("APPDATA").ok()?;
+    Some(PathBuf::from(base).join("app.skuza.vodka").join("cache"))
+}
+
+fn native_output_hash(dir: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let mut sum = blake3::Hasher::new();
+    sum.update(b"vodka-native-v1");
+    for name in ["larp.exe", "hustler_game.dll", "render.pack"] {
+        let p = dir.join(name);
+        let size = p.metadata().map_err(|e| format!("读取 {} 信息失败: {e}", p.display()))?.len();
+        if size == 0 {
+            return Err(format!("原生缓存文件为空: {}", p.display()));
+        }
+        sum.update(&size.to_le_bytes());
+        let mut f = fs::File::open(&p).map_err(|e| format!("打开 {} 失败: {e}", p.display()))?;
+        let mut buf = [0u8; 65536];
+        loop {
+            let n = f.read(&mut buf).map_err(|e| format!("读取 {} 失败: {e}", p.display()))?;
+            if n == 0 { break; }
+            sum.update(&buf[..n]);
+        }
+    }
+    Ok(sum.finalize().to_hex().to_string())
+}
+
+fn current_native_generation() -> Option<(PathBuf, PathBuf)> {
+    let nc = launcher_cache_dir()?.join("native");
+    let cur = nc.join("current");
+    let text = fs::read_to_string(&cur).ok()?;
+    let id = text.lines().next()?.trim().to_string();
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dir = nc.join(id);
+    if dir.join("hustler_game.dll").is_file() {
+        Some((cur, dir))
+    } else {
+        None
+    }
+}
+
+fn refresh_current_native_hash(log: &dyn Fn(String)) {
+    if let Some((cur, gen)) = current_native_generation() {
+        match native_output_hash(&gen) {
+            Ok(h) => {
+                if let Ok(text) = fs::read_to_string(&cur) {
+                    let mut out: Vec<String> = text.lines().map(|s| s.to_string()).collect();
+                    if out.len() >= 3 {
+                        out[2] = h;
+                        let tmp = cur.with_file_name("current.bhm-new");
+                        if fs::write(&tmp, format!("{}\n", out.join("\n"))).is_ok() {
+                            if let Err(e) = fs::copy(&tmp, &cur) {
+                                log(format!("[汉化] 更新 current 哈希失败: {e}"));
+                            }
+                            let _ = fs::remove_file(&tmp);
+                        }
+                    }
+                }
+            }
+            Err(e) => log(format!("[汉化] 重算原生缓存哈希失败: {e}")),
+        }
+    }
+}
+
+fn native_cache_dll_dirs() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(nc) = launcher_cache_dir().map(|p| p.join("native")) {
+        if let Ok(rd) = fs::read_dir(&nc) {
+            for e in rd.filter_map(|e| e.ok()) {
+                let p = e.path();
+                if p.is_dir() && p.join("hustler_game.dll").is_file() {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn native_installed_matches(_src_dir: &Path, want_sha: &str) -> bool {
+    if want_sha.is_empty() {
+        return false;
+    }
+    let ok = |p: &Path| crate::engine::sha256_of(p).map(|h| h.eq_ignore_ascii_case(want_sha)).unwrap_or(false);
+    if let Some((_, gen)) = current_native_generation() {
+        return ok(&gen.join("hustler_game.dll"));
+    }
+    false
+}
+
+fn install_native_menu_dll(src_dir: &Path, pre: &Value, proxy: &str, log: &dyn Fn(String)) -> Result<(), String> {
+    let url = pre.get("native_dll_url").and_then(|x| x.as_str()).unwrap_or("");
+    let alt = pre.get("native_dll_alt_url").and_then(|x| x.as_str()).unwrap_or("");
+    let want_sha = pre.get("native_dll_sha256").and_then(|x| x.as_str()).unwrap_or("");
+    if url.is_empty() {
+        return Err("当前启动器使用 Native 原生渲染模式，该版本暂未提供 Native 中文菜单组件（可在启动器 设置→图形→渲染器 切到 Legacy/普通 后再开中文，或联系作者补充）".to_string());
+    }
+    if !want_sha.is_empty() && native_installed_matches(src_dir, want_sha) {
+        return Ok(());
+    }
+    close_launcher();
+    let tmp = src_dir.join(".bhm-native-menu-dl.tmp.dll");
+    let mut urls = vec![url];
+    if !alt.trim().is_empty() { urls.push(alt); }
+    let mut got = false;
+    for (idx, u) in urls.into_iter().enumerate() {
+        if idx > 0 { log("[汉化] Native 菜单组件主源失败，改用 OSS 备用源…".to_string()); }
+        let _ = fs::remove_file(&tmp);
+        match crate::net::blocking_client(proxy)
+            .map_err(|e| format!("创建下载客户端失败: {e}"))
+            .and_then(|c| crate::net::download_to_file(&c, u, &tmp, "Native 中文菜单组件", log))
+        {
+            Ok(()) => {
+                let sha_ok = want_sha.is_empty() || crate::engine::sha256_of(&tmp).map(|h| h.eq_ignore_ascii_case(want_sha)).unwrap_or(false);
+                if sha_ok {
+                    got = true;
+                    break;
+                }
+                log("[汉化] Native 菜单组件 SHA-256 不符，尝试下一来源…".to_string());
+            }
+            Err(e) => log(format!("[汉化] Native 菜单组件下载失败: {e}")),
+        }
+    }
+    if !got {
+        let _ = fs::remove_file(&tmp);
+        return Err("Native 中文菜单组件下载失败或校验不符，未修改现有菜单组件".to_string());
+    }
+
+    for dir in native_cache_dll_dirs() {
+        let dll = dir.join("hustler_game.dll");
+        let bak = dir.join("hustler_game.dll.english.bak");
+        if !bak.exists() {
+            let _ = fs::copy(&dll, &bak);
+        }
+        fs::copy(&tmp, &dll).map_err(|e| format!("更新原生缓存菜单失败 {}: {e}", dll.display()))?;
+    }
+    let _ = fs::remove_file(&tmp);
+    refresh_current_native_hash(log);
+    log("[汉化] Native 中文菜单组件已安装（原英文文件已备份为 .english.bak）".to_string());
+    Ok(())
+}
+
+fn restore_native_menu_dlls(_src_dir: &Path) {
+    let restore_one = |dll: &Path| {
+        let bak = dll.with_file_name("hustler_game.dll.english.bak");
+        if bak.is_file() {
+            let _ = fs::copy(&bak, dll);
+        }
+    };
+    for dir in native_cache_dll_dirs() {
+        restore_one(&dir.join("hustler_game.dll"));
+    }
+}
+
 fn ensure_f10_zh_tsv(dir: &Path) {
     let p = dir.join("f10_zh.tsv");
     if !p.exists() {
@@ -532,8 +703,15 @@ fn f10_zh_enable_blocking(
     };
 
     let mut mode = "已存在";
+    let is_native = launcher_renderer_is_native();
     let mut need_fetch = !already_match;
     let mut prebuilt = lookup_prebuilt_zh(manifest.as_ref().and_then(|m| m.get("f10_zh_cores")), orig_stamp.as_deref(), orig_commit.as_deref());
+    if is_native {
+        let native_ok = prebuilt.as_ref().and_then(|p| p.get("native_dll_sha256")).and_then(|s| s.as_str()).map(|s| native_installed_matches(&src_dir, s)).unwrap_or(false);
+        if !native_ok {
+            need_fetch = true;
+        }
+    }
 
     if already_match {
         if let Some(pre) = prebuilt.as_ref() {
@@ -559,7 +737,7 @@ fn f10_zh_enable_blocking(
         }
 
         let mut got_prebuilt = false;
-        if let Some(pre) = prebuilt {
+        if let Some(pre) = prebuilt.as_ref() {
             let url = pre.get("url").and_then(|x| x.as_str()).unwrap_or("");
             let want_sha = pre.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
             let ver = pre.get("version").and_then(|x| x.as_str()).unwrap_or("");
@@ -640,12 +818,27 @@ fn f10_zh_enable_blocking(
         }
     }
 
+    if is_native {
+        match prebuilt.as_ref() {
+            Some(pre) => {
+                install_native_menu_dll(&src_dir, pre, &proxy, log)?;
+                mode = "Native 在线预编译";
+            }
+            None => {
+                return Err("当前为 Native 原生渲染模式，且未找到该版本的 Native 中文菜单组件配置。可在启动器 设置→图形→渲染器 切到 Legacy/普通 后再开中文。".to_string());
+            }
+        }
+    }
+
     close_launcher();
     write_larp_exe(&zh_exe.to_string_lossy())?;
     cleanup_legacy_zh_dir(&src_dir);
 
     let ver_info = orig_commit.map(|c| format!("（匹配版本 {c}）")).unwrap_or_default();
     match mode {
+        "Native 在线预编译" => Ok(format!(
+            "已在线安装 Native 模式中文 F10 {ver_info}（含原生缓存菜单组件，原英文文件已备份，源核心与原生包指纹未动）。请重新打开 Vodka 启动器开始游戏。"
+        )),
         "在线预编译" => Ok(format!(
             "已在线下载并开启中文 F10 {ver_info}（免编译），中文核心已放到当前核心目录 {}（原 {orig_name} 未动）。请重新打开 Vodka 启动器开始游戏。",
             zh_exe.display()
@@ -672,8 +865,12 @@ pub fn f10_zh_disable(target: String) -> Result<String, String> {
             orig_exe.display()
         ));
     }
+    if let Some(dir) = orig_exe.parent() {
+        restore_native_menu_dlls(dir);
+        refresh_current_native_hash(&|_| {});
+    }
     write_larp_exe(&orig_exe.to_string_lossy())?;
-    Ok(format!("已切回原版英文核心：{}。重新打开 Vodka 启动器即可。", orig_exe.display()))
+    Ok(format!("已切回原版英文核心及菜单组件：{}。重新打开 Vodka 启动器即可。", orig_exe.display()))
 }
 
 #[tauri::command]
@@ -874,5 +1071,17 @@ mod tests {
         assert!(is_zh_larp_path(&zh.to_string_lossy()));
         assert!(!is_zh_larp_path(&orig.to_string_lossy()));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn native_output_hash_matches_reference_blake3() {
+        let dir = std::env::temp_dir().join(format!("bhm-native-hash-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("larp.exe"), b"abc").unwrap();
+        fs::write(dir.join("hustler_game.dll"), b"de").unwrap();
+        fs::write(dir.join("render.pack"), b"fghi").unwrap();
+        assert_eq!(native_output_hash(&dir).unwrap(), "ab8bd9e5364849fcba6d772b6a6421eea1c1cf88118b4be36353b4a38bd8c25e");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

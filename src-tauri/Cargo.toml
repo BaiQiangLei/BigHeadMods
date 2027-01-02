@@ -1,6 +1,6 @@
 [package]
 name = "bighead-mods"
-version = "0.4.25"
+version = "0.4.26"
 description = "BigHeadMods - MOD manager"
 edition = "2021"
 rust-version = "1.77"
@@ -22,6 +22,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 hex = "0.4"
+blake3 = "1"
 regex = "1"
 walkdir = "2"
 windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
