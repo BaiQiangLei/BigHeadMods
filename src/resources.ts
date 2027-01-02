@@ -58,6 +58,15 @@ const PROVIDERS: ResourceProviderDef[] = [
     pageUrl: "https://git.gtahub.st/recklessfish/CNF-Larp/releases",
   },
   {
+    id: "cnfzh",
+    title: "CNF 社区汉化",
+    badge: "社区汉化",
+    group: "runner",
+    desc: "F11 设置菜单简体中文汉化预览包。当前仅适配 CNF v2027.01.01.10.14（cnf-ee424ca0e9），安装前自动核对原版哈希并备份英文版。",
+    note: "只替换 CNF 的 cnf.exe，不改游戏本体与存档；安装脚本会生成「恢复英文原版.cmd」。版本不符会拒绝安装。",
+    pageUrl: "https://github.com/BaiQiangLei/BigHeadMods/releases/tag/cnf-zh-v1.0.0",
+  },
+  {
     id: "tequila",
     title: "Tequila 运行器",
     badge: "运行器",

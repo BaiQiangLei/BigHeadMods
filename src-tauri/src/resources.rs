@@ -91,6 +91,21 @@ fn normalize_releases(v: Value, fallback_page: &str) -> Result<Vec<Value>, Strin
 
 #[tauri::command]
 pub async fn resource_releases(provider: String, proxy: String) -> Result<Value, String> {
+    if provider == "cnfzh" {
+        let page = "https://github.com/BaiQiangLei/BigHeadMods/releases/tag/cnf-zh-v1.0.0";
+        let url = "https://github.com/BaiQiangLei/BigHeadMods/releases/download/cnf-zh-v1.0.0/CNF-zh-community-2027.01.01.10.14-v1.0.0.zip";
+        return Ok(json!({
+            "pageUrl": page,
+            "items": [{
+                "tag": "2027.01.01.10.14-zh1",
+                "name": "CNF 社区汉化（预览）2027.01.01.10.14",
+                "date": "2027-01-02T00:00:00Z",
+                "prerelease": true,
+                "pageUrl": page,
+                "assets": [{ "name": "CNF-zh-community-2027.01.01.10.14-v1.0.0.zip", "url": url, "size": 18972367 }]
+            }]
+        }));
+    }
     let p = find_provider(&provider).ok_or_else(|| format!("未知的资源项目: {provider}"))?;
     let client = net::async_client(&proxy)?;
     let mut last_err = String::new();

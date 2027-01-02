@@ -362,7 +362,7 @@
              · 下方提供 Modmee 共存修复、亲密框架开关与加减速 W/S 改键、ExtendedShops 防崩溃优化、快捷打开 plugins / mods 目录等工具。</p>
 
           <h3>7. 获取资源页</h3>
-          <p>「获取资源」按顺序收录 Vodka Continued、CNF、Tequila、LMP（LarpCity）、LMB、VODKA 原版的官方发布版本。每个项目用<strong>版本下拉框</strong>切换多版本，默认只显示所选版本的文件；支持<strong>工具内直接下载</strong>（显示在运行日志中并自动重试）与<strong>浏览器下载</strong>，下载目录可自选并会记住。版本接口读取失败时，可在「网络/代理设置」配置代理后重试，或直接点「官方发布页」。</p>
+          <p>「获取资源」按顺序收录 Vodka Continued、CNF、CNF 社区汉化、Tequila、LMP（LarpCity）、LMB、VODKA 原版的版本。官方项目用<strong>版本下拉框</strong>切换多版本，默认只显示所选版本的文件；「CNF 社区汉化」为 F11 菜单预览补丁，适配指定 CNF 版本并自带哈希校验、备份与恢复脚本。支持<strong>工具内直接下载</strong>与<strong>浏览器下载</strong>，下载目录可自选并会记住。</p>
 
           <h3>8. 下载缓存位置</h3>
           <p>模组和运行库的压缩包统一缓存在安装目录下的 <code>.mod-pack-cache</code> 隐藏文件夹（命中缓存不重复下载），解压后直接写入启动器对应目录。卡片封面图缓存在 <code>%APPDATA%\BigHeadMods\cover-cache</code>，首次下载后离线也能秒开。</p>
@@ -375,7 +375,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.23</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.24</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -512,7 +512,8 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>「获取资源」页精简与重排</strong>：去掉 VISE，只保留启动器与运行器；顺序为 <strong>Vodka Continued → CNF → Tequila → LMP → LMB → VODKA 原版</strong>。多版本改为下拉选择，默认只展示当前所选版本的文件，界面更紧凑。</li>
+            <li><strong>新增 CNF 社区汉化</strong>：在 CNF 下方加入 F11 设置菜单中文预览包（适配 CNF v2027.01.01.10.14）；安装脚本自动核对原版哈希、备份英文版并生成「恢复英文原版.cmd」，版本不符拒绝写入。</li>
+            <li><strong>「获取资源」页精简与重排</strong>：去掉 VISE，只保留启动器与运行器；顺序为 <strong>Vodka Continued → CNF → CNF 社区汉化 → Tequila → LMP → LMB → VODKA 原版</strong>。多版本下拉选择，默认只展示当前所选版本文件。</li>
             <li><strong>官方资源直取</strong>：支持工具内一键下载、浏览器下载、自定义下载目录、官方发布页直达、类型筛选，并跟随现有代理设置。</li>
             <li><strong>模组热度与收藏</strong>：卡片封面显示全平台累计安装次数（火苗角标），支持「热度最高」排序；卡片星标一键收藏，筛选栏可只看「已收藏」。</li>
             <li><strong>新增模组收藏</strong>：卡片左上角星标一键收藏（详情页也有「收藏此 Mod」按钮），自动记忆收藏状态；顶部筛选新增<strong>「已收藏」</strong>标签，只看收藏的模组。</li>
