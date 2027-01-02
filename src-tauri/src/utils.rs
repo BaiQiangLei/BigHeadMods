@@ -7,6 +7,7 @@ fn f10zh_toolkit_files() -> Vec<(&'static str, &'static [u8])> {
     vec![
         ("sync_f10_zh.ps1", include_bytes!("../assets/f10zh/sync_f10_zh.ps1")),
         ("zh-overlay.patch", include_bytes!("../assets/f10zh/zh-overlay.patch")),
+        ("zh-overlay-092.patch", include_bytes!("../assets/f10zh/zh-overlay-092.patch")),
         ("zh.rs", include_bytes!("../assets/f10zh/zh.rs")),
         ("zh_data.rs", include_bytes!("../assets/f10zh/zh_data.rs")),
         ("render_zh_preview.rs", include_bytes!("../assets/f10zh/render_zh_preview.rs")),
@@ -142,15 +143,19 @@ fn write_larp_exe(new_path: &str) -> Result<(), String> {
 fn close_launcher() {
     use std::os::windows::process::CommandExt;
     let flag = 0x0800_0000;
-    let _ = std::process::Command::new("taskkill")
-        .args(["/IM", "vodka-continued-launcher.exe"])
-        .creation_flags(flag)
-        .output();
+    for name in ["vodka-continued-launcher.exe", "vodka-launcher.exe"] {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/IM", name])
+            .creation_flags(flag)
+            .output();
+    }
     std::thread::sleep(std::time::Duration::from_millis(1500));
-    let _ = std::process::Command::new("taskkill")
-        .args(["/F", "/IM", "vodka-continued-launcher.exe"])
-        .creation_flags(flag)
-        .output();
+    for name in ["vodka-continued-launcher.exe", "vodka-launcher.exe"] {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", name])
+            .creation_flags(flag)
+            .output();
+    }
     std::thread::sleep(std::time::Duration::from_millis(500));
 }
 
@@ -158,6 +163,7 @@ fn close_launcher() {
 fn close_launcher() {}
 
 const ZH_EXE_NAME: &str = "vodka-continued-zh.exe";
+const ZH_VODKA_EXE_NAME: &str = "vodka-zh.exe";
 
 fn norm_rel(p: &str) -> String {
     p.replace('\\', "/")
@@ -220,10 +226,14 @@ fn get_ini_value(path: &Path, key: &str) -> Option<String> {
     None
 }
 
+fn is_named_zh_file(name: &str) -> bool {
+    name.eq_ignore_ascii_case(ZH_EXE_NAME) || name.eq_ignore_ascii_case(ZH_VODKA_EXE_NAME)
+}
+
 fn is_zh_larp_path(larp: &str) -> bool {
     let p = Path::new(larp);
     if p.file_name()
-        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(ZH_EXE_NAME))
+        .map(|n| is_named_zh_file(&n.to_string_lossy()))
         .unwrap_or(false)
     {
         return true;
@@ -234,15 +244,30 @@ fn is_zh_larp_path(larp: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn orig_name_for_zh(name: &str) -> &'static str {
+    if name.eq_ignore_ascii_case(ZH_VODKA_EXE_NAME) { "vodka.exe" } else { "vodka-continued.exe" }
+}
+
+fn zh_exe_for_orig(orig: &Path) -> PathBuf {
+    let is_plain_vodka = orig.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("vodka.exe")).unwrap_or(false);
+    let dir = orig.parent().unwrap_or_else(|| Path::new(""));
+    dir.join(if is_plain_vodka { ZH_VODKA_EXE_NAME } else { ZH_EXE_NAME })
+}
+
 fn orig_core_for_larp(larp: &str, target: &str) -> PathBuf {
+    if !target.trim().is_empty() {
+        for name in ["vodka-continued.exe", "vodka.exe"] {
+            let candidate = PathBuf::from(target).join(name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
     let lp = PathBuf::from(larp);
-    let is_named_zh = lp
-        .file_name()
-        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(ZH_EXE_NAME))
-        .unwrap_or(false);
-    if is_named_zh {
+    let lname = lp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if is_named_zh_file(&lname) {
         if let Some(dir) = lp.parent() {
-            let sibling = dir.join("vodka-continued.exe");
+            let sibling = dir.join(orig_name_for_zh(&lname));
             if sibling.is_file() {
                 return sibling;
             }
@@ -258,11 +283,18 @@ fn orig_core_for_larp(larp: &str, target: &str) -> PathBuf {
             }
         }
     }
-    let plain_orig = !larp.is_empty()
+    if !larp.is_empty()
         && !is_zh_larp_path(larp)
-        && lp.parent().map(|d| d.join("vodka-continued.exe").is_file()).unwrap_or(false);
-    if plain_orig {
+        && (lname.eq_ignore_ascii_case("vodka.exe") || lname.eq_ignore_ascii_case("vodka-continued.exe"))
+        && lp.is_file()
+    {
         return lp;
+    }
+    for name in ["vodka-continued.exe", "vodka.exe"] {
+        let candidate = PathBuf::from(target).join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
     }
     PathBuf::from(target).join("vodka-continued.exe")
 }
@@ -304,7 +336,7 @@ pub fn utility_status(target: String) -> Value {
     let zh_exe_guess = if f10_zh_active {
         larp_path.clone()
     } else {
-        src_exe_for_ver.parent().map(|d| d.join(ZH_EXE_NAME)).unwrap_or_else(|| PathBuf::from(&larp))
+        zh_exe_for_orig(&src_exe_for_ver)
     };
     let zh_commit = if zh_exe_guess.is_file() { build_commit_of_file(&zh_exe_guess) } else { None };
     let orig_stamp = build_stamp_of_file(&src_exe_for_ver);
@@ -483,10 +515,11 @@ fn f10_zh_enable_blocking(
     let larp = read_larp_exe();
     let orig_exe = orig_core_for_larp(&larp, &target);
     if !orig_exe.is_file() {
-        return Err(format!("在原目录没有找到 vodka-continued.exe: {}", orig_exe.display()));
+        return Err(format!("在原目录没有找到 vodka.exe 或 vodka-continued.exe: {}", orig_exe.display()));
     }
+    let orig_name = orig_exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "vodka.exe".to_string());
     let src_dir = orig_exe.parent().unwrap().to_path_buf();
-    let zh_exe = src_dir.join(ZH_EXE_NAME);
+    let zh_exe = zh_exe_for_orig(&orig_exe);
 
     let orig_commit = build_commit_of_file(&orig_exe);
     let zh_commit = if zh_exe.is_file() { build_commit_of_file(&zh_exe) } else { None };
@@ -532,26 +565,47 @@ fn f10_zh_enable_blocking(
             let ver = pre.get("version").and_then(|x| x.as_str()).unwrap_or("");
             if !url.is_empty() {
                 log(format!("[汉化] 找到匹配版本 v{ver} 的在线预编译中文核心，直接下载（无需本机安装编译环境）…"));
-                match crate::net::blocking_client(&proxy)
-                    .map_err(|e| format!("创建下载客户端失败: {e}"))
-                    .and_then(|client| crate::net::download_to_file(&client, url, &zh_exe, &format!("中文核心 v{ver}"), log))
-                {
-                    Ok(()) => {
-                        if !want_sha.is_empty() {
-                            let got = crate::engine::sha256_of(&zh_exe)?;
-                            if !got.eq_ignore_ascii_case(want_sha) {
-                                let _ = fs::remove_file(&zh_exe);
-                                log("[汉化] 预编译核心 SHA-256 校验不符，已删除并尝试备用方式".to_string());
+                let mut dl_urls = vec![url];
+                if let Some(alt) = pre.get("alt_url").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                    dl_urls.push(alt);
+                }
+                for (idx, dl_url) in dl_urls.into_iter().enumerate() {
+                    if idx > 0 {
+                        log("[汉化] 主下载源未成功，切换到备用 OSS 下载源…".to_string());
+                    }
+                    let pre_tmp = src_dir.join(".bhm-zh-core-download.tmp.exe");
+                    let _ = fs::remove_file(&pre_tmp);
+                    match crate::net::blocking_client(&proxy)
+                        .map_err(|e| format!("创建下载客户端失败: {e}"))
+                        .and_then(|client| crate::net::download_to_file(&client, dl_url, &pre_tmp, &format!("中文核心 v{ver}"), log))
+                    {
+                        Ok(()) => {
+                            let sha_ok = if !want_sha.is_empty() {
+                                match crate::engine::sha256_of(&pre_tmp) {
+                                    Ok(got) => got.eq_ignore_ascii_case(want_sha),
+                                    Err(_) => false,
+                                }
                             } else {
+                                true
+                            };
+                            if sha_ok {
+                                fs::copy(&pre_tmp, &zh_exe).map_err(|e| format!("替换中文核心失败: {e}"))?;
+                                let _ = fs::remove_file(&pre_tmp);
                                 got_prebuilt = true;
+                                break;
+                            } else {
+                                let _ = fs::remove_file(&pre_tmp);
+                                log("[汉化] 预编译核心 SHA-256 校验不符，已保留原中文核心并尝试下一个来源".to_string());
                             }
-                        } else {
-                            got_prebuilt = true;
+                        }
+                        Err(e) => {
+                            let _ = fs::remove_file(&pre_tmp);
+                            log(format!("[汉化] 当前下载源失败（{e}）"));
                         }
                     }
-                    Err(e) => {
-                        log(format!("[汉化] 在线预编译核心下载失败（{e}），尝试本机编译回退…"));
-                    }
+                }
+                if !got_prebuilt {
+                    log("[汉化] 在线预编译核心均未能获取，尝试本机编译回退…".to_string());
                 }
             }
         }
@@ -593,11 +647,11 @@ fn f10_zh_enable_blocking(
     let ver_info = orig_commit.map(|c| format!("（匹配版本 {c}）")).unwrap_or_default();
     match mode {
         "在线预编译" => Ok(format!(
-            "已在线下载并开启中文 F10 {ver_info}（免编译），中文核心已放到当前核心目录 {}（原 vodka-continued.exe 未动）。请重新打开 Vodka 启动器开始游戏。",
+            "已在线下载并开启中文 F10 {ver_info}（免编译），中文核心已放到当前核心目录 {}（原 {orig_name} 未动）。请重新打开 Vodka 启动器开始游戏。",
             zh_exe.display()
         )),
         "本机编译" => Ok(format!(
-            "已按原版版本本机编译并开启中文 F10 {ver_info}（原 vodka-continued.exe 未动），启动器已切换到 {}。请重新打开 Vodka 启动器开始游戏。",
+            "已按原版版本本机编译并开启中文 F10 {ver_info}（原 {orig_name} 未动），启动器已切换到 {}。请重新打开 Vodka 启动器开始游戏。",
             zh_exe.display()
         )),
         _ => Ok(format!(
@@ -614,7 +668,7 @@ pub fn f10_zh_disable(target: String) -> Result<String, String> {
     let orig_exe = orig_core_for_larp(&larp, &target);
     if !orig_exe.is_file() {
         return Err(format!(
-            "找不到原版核心文件，请手动在启动器设置里选择原版 vodka-continued.exe: {}",
+            "找不到原版核心文件，请手动在启动器设置里选择原版 vodka.exe 或 vodka-continued.exe: {}",
             orig_exe.display()
         ));
     }
@@ -799,6 +853,26 @@ mod tests {
         fs::write(legacy.join("vodka-continued.exe"), b"legacy").unwrap();
         fs::write(legacy.join("original-core-path.txt"), core_dir.join("vodka-continued.exe").to_string_lossy().as_bytes()).unwrap();
         assert_eq!(orig_core_for_larp(&legacy.join("vodka-continued.exe").to_string_lossy(), ""), core_dir.join("vodka-continued.exe"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plain_vodka_exe_uses_dedicated_zh_name_and_restores() {
+        let root = std::env::temp_dir().join(format!("bhm-vodka092-name-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let core_dir = root.join("vodka-0.9.2");
+        fs::create_dir_all(&core_dir).unwrap();
+        let orig = core_dir.join("vodka.exe");
+        let zh = core_dir.join("vodka-zh.exe");
+        fs::write(&orig, b"orig").unwrap();
+        fs::write(&zh, b"zh").unwrap();
+
+        assert_eq!(zh_exe_for_orig(&orig), zh);
+        assert_eq!(orig_core_for_larp(&orig.to_string_lossy(), ""), orig);
+        assert_eq!(orig_core_for_larp(&zh.to_string_lossy(), ""), orig);
+        assert_eq!(orig_core_for_larp("C:\\other\\vodka-continued.exe", &core_dir.to_string_lossy()), orig);
+        assert!(is_zh_larp_path(&zh.to_string_lossy()));
+        assert!(!is_zh_larp_path(&orig.to_string_lossy()));
         let _ = fs::remove_dir_all(&root);
     }
 }

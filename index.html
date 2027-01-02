@@ -176,7 +176,7 @@
                 <h3>Vodka F10 中文汉化</h3>
                 <span class="badge" id="st-f10-mode">读取中…</span>
               </div>
-              <p class="desc">把 Vodka / Vodka Continued 的 F10 菜单翻译成中文。在原版旁边放 <code>vodka-continued-zh.exe</code> 并让启动器改用它启动，<strong>原版 exe 不动</strong>；优先下载匹配版本的成品中文核心，无需安装 Rust。</p>
+              <p class="desc">把 Vodka / Vodka Continued 的 F10 菜单翻译成中文，兼容旧版原版 <code>vodka.exe</code>（含 0.9.2）与新版 <code>vodka-continued.exe</code>。中文核心分别放为 <code>vodka-zh.exe</code> / <code>vodka-continued-zh.exe</code> 并改选启动，<strong>原版 exe 不动</strong>；优先下载匹配版本的成品核心。</p>
               <p class="path-note" id="tools-larp-path">当前核心：…</p>
               <p class="desc zh-tip">跟随上方「安装目录」；支持 <code>f10_zh.tsv</code> 热补词，切换前请先退出游戏。</p>
               <div class="tool-btns">
@@ -358,7 +358,7 @@
 
           <h3>6. 实用功能速览</h3>
           <p>· <strong>运行库一键安装</strong>：自动识别目录属于 Tequila 还是 Vodka 系，套用各自官方 SHA-256 标准（自动处理 MFG-Unlocker 版本与 SDL 许可文件名差异），国内 OSS 直连下载。组件明细默认收起，点「展开明细」可逐项安装/重装；「打开缓存目录」直接查看下载包位置。<br/>
-             · <strong>Vodka / Tequila F10 中文汉化</strong>：在旁边放 <code>vodka-continued-zh.exe</code> 或 <code>tequila-zh.exe</code> 并让启动器改用它，<strong>原版 exe 不动</strong>，可一键切回原版；同目录 <code>f10_zh.tsv</code> 支持热改补词。切换前请先退出游戏。<br/>
+             · <strong>Vodka / Tequila F10 中文汉化</strong>：支持旧版 <code>vodka.exe</code> 与新版 <code>vodka-continued.exe</code>，中文核心分别放为 <code>vodka-zh.exe</code> / <code>vodka-continued-zh.exe</code>（Tequila 为 <code>tequila-zh.exe</code>）并让启动器改用它，<strong>原版 exe 不动</strong>，可一键切回原版；同目录 <code>f10_zh.tsv</code> 支持热改补词。切换前请先退出游戏。<br/>
              · 下方提供 Modmee 共存修复、亲密框架开关与加减速 W/S 改键、ExtendedShops 防崩溃优化、快捷打开 plugins / mods 目录等工具。</p>
 
           <h3>7. 获取资源页</h3>
@@ -375,7 +375,7 @@
 
       <footer class="bottombar">
         <div class="status-left">
-          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.24</span>
+          <span class="ver-badge" id="ver-badge" title="点击查看当前版本更新说明">v0.4.25</span>
           <button class="btn btn-dark btn-sm" id="btn-app-update" title="检查 BigHeadMods 工具自身更新">检查更新</button>
           <button class="btn btn-dark btn-sm btn-qq" id="btn-qq-group" title="点击复制 QQ 群号">QQ群：1132587908</button>
           <span class="status-text status-link" id="status-text" role="button" title="点击查看完整运行日志">就绪</span>
@@ -512,7 +512,8 @@
           </div>
           <p class="notes-sub">感谢使用 BigHeadMods！本次版本的新变化与近期清单调整如下：</p>
           <ul class="notes-list">
-            <li><strong>新增 CNF 社区汉化</strong>：在 CNF 下方加入 F11 设置菜单中文预览包（适配 CNF v2027.01.01.10.14）；安装脚本自动核对原版哈希、备份英文版并生成「恢复英文原版.cmd」，版本不符拒绝写入。</li>
+            <li><strong>Vodka F10 汉化兼容老版 0.9.2</strong>：支持无 <code>-continued</code> 后缀的 <code>vodka.exe</code>，中文核心独立为 <code>vodka-zh.exe</code> 并与新版 <code>vodka-continued-zh.exe</code> 区分；开启和切回原版均会正确改写启动器核心路径。官方 0.9.2（构建 91e3fde53d93）附在线预编译中文核心，同时修复中文核心更新时覆盖旧文件失败的问题。</li>
+            <li><strong>CNF 社区汉化</strong>：「获取资源」可下载 F11 中文预览包（适配 CNF v2027.01.01.10.14），安装脚本自动核对原版哈希、备份英文版并生成恢复脚本。</li>
             <li><strong>「获取资源」页精简与重排</strong>：去掉 VISE，只保留启动器与运行器；顺序为 <strong>Vodka Continued → CNF → CNF 社区汉化 → Tequila → LMP → LMB → VODKA 原版</strong>。多版本下拉选择，默认只展示当前所选版本文件。</li>
             <li><strong>官方资源直取</strong>：支持工具内一键下载、浏览器下载、自定义下载目录、官方发布页直达、类型筛选，并跟随现有代理设置。</li>
             <li><strong>模组热度与收藏</strong>：卡片封面显示全平台累计安装次数（火苗角标），支持「热度最高」排序；卡片星标一键收藏，筛选栏可只看「已收藏」。</li>

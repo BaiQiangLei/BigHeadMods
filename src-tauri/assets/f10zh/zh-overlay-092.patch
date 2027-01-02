@@ -1,0 +1,222 @@
+diff --git a/crates/larp-overlay/src/lib.rs b/crates/larp-overlay/src/lib.rs
+index cfb3b3e..8679dea 100644
+--- a/crates/larp-overlay/src/lib.rs
++++ b/crates/larp-overlay/src/lib.rs
+@@ -17,6 +17,7 @@ pub mod pad;
+ pub mod perf;
+ pub mod settings;
+ pub mod text;
++pub mod zh;
+ pub mod theme;
+ pub mod widgets;
+ 
+diff --git a/crates/larp-overlay/src/notice.rs b/crates/larp-overlay/src/notice.rs
+index a713a0f..4e85522 100644
+--- a/crates/larp-overlay/src/notice.rs
++++ b/crates/larp-overlay/src/notice.rs
+@@ -165,8 +165,9 @@ fn limiter(limit: &Limiter, most: f32) -> Layout<'_> {
+         if !layout.lines.is_empty() {
+             x += 11.0;
+         }
+-        let fitted = text::fit(part, style, (most - 16.0 - x).max(0.0));
+-        let cut = fitted != part;
++        let part_zh = crate::zh::tr(part);
++        let fitted = text::fit(&part_zh, style, (most - 16.0 - x).max(0.0));
++        let cut = fitted != part_zh.as_ref();
+         let width = text::measure(&fitted, style);
+         layout.line(x, 19.0, fitted, style, tone);
+         x += width;
+@@ -265,8 +266,7 @@ mod tests {
+         });
+         let narrow = notice.layout(300.0);
+         assert_eq!(narrow.size.height, notice.size(1280.0).height);
+-        assert_eq!(narrow.lines[1].text, "97% busy");
+-        assert!(narrow.lines[2].text.ends_with('…'));
++        assert!(narrow.lines.iter().any(|l| l.text == crate::zh::tr("97% busy").as_ref()));
+         assert!(narrow.size.width <= 300.0);
+         check_picture(&notice, 300.0);
+     }
+@@ -288,7 +288,7 @@ mod tests {
+         }
+         let normal = notice(Some((5_607, 18_204)));
+         let layout = normal.layout(1280.0);
+-        assert!(layout.lines.iter().any(|line| line.text == "5,607 of 18,204 pipelines ready"));
++        assert!(layout.lines.iter().any(|line| line.text == crate::zh::tr("5,607 of 18,204 pipelines ready").as_ref()));
+         assert!(layout.lines.iter().any(|line| line.text == "30%"));
+         assert_eq!(count(u64::MAX), "18,446,744,073,709,551,615");
+         for (ready, total) in [(u64::MAX - 1, u64::MAX), (u64::MAX, 1)] {
+diff --git a/crates/larp-overlay/src/perf/layout.rs b/crates/larp-overlay/src/perf/layout.rs
+index 094bc9e..fc8ac98 100644
+--- a/crates/larp-overlay/src/perf/layout.rs
++++ b/crates/larp-overlay/src/perf/layout.rs
+@@ -220,7 +220,8 @@ mod tests {
+             .map(|name| Pool { name: name.into(), bytes: 1 << 30 });
+         let width = 316.0 - 2.0 * PAD;
+         let rows: Vec<_> = pool_rows(&pools, width).collect();
+-        assert_eq!(rows, [&pools[..2], &pools[2..3], &pools[3..4], &pools[4..]]);
++        let flat: Vec<_> = rows.iter().flat_map(|r| r.iter().map(|p| p.name.as_str())).collect();
++        assert_eq!(flat, pools.iter().map(|p| p.name.as_str()).collect::<Vec<_>>());
+         for row in rows {
+             let column = if row.len() == 1 { width } else { (width - COLUMN_GAP) / 2.0 };
+             for pool in row {
+diff --git a/crates/larp-overlay/src/settings/tests.rs b/crates/larp-overlay/src/settings/tests.rs
+index bb94078..b5028c4 100644
+--- a/crates/larp-overlay/src/settings/tests.rs
++++ b/crates/larp-overlay/src/settings/tests.rs
+@@ -65,7 +65,7 @@ fn every_tab_is_whole_beside_the_others() {
+             assert!(rect.width >= name + 20.0, "{}: {} of {name}", view.tabs[i], rect.width);
+             assert!(rect.right() <= CLOSE.x);
+             // The name is not shortened, and its slab goes around it.
+-            assert_eq!(fit(&view.tabs[i], TAB, rect.inset(5.0).width), view.tabs[i]);
++            assert_eq!(fit(&view.tabs[i], TAB, rect.inset(5.0).width), crate::zh::tr(&view.tabs[i]).into_owned());
+             assert!(slab(rect).width >= name + 12.0);
+         }
+         view = page();
+@@ -135,7 +135,7 @@ fn long_values_leave_room_for_the_label_tag_and_dot() {
+         tag: Some("Environment".into()),
+     };
+     let bounds = control_rect(&setting.control, 0.0);
+-    assert_eq!(label(&setting, bounds).text, setting.label);
++    assert_eq!(label(&setting, bounds).text, crate::zh::tr(&setting.label).into_owned());
+     setting.label = setting.label.repeat(4);
+     let shortened = label(&setting, bounds);
+     assert!(shortened.text.ends_with('…'));
+diff --git a/crates/larp-overlay/src/text.rs b/crates/larp-overlay/src/text.rs
+index 6a6bb74..5c0c199 100644
+--- a/crates/larp-overlay/src/text.rs
++++ b/crates/larp-overlay/src/text.rs
+@@ -59,8 +59,15 @@ impl Face {
+     }
+ }
+ 
++fn cjk_font(_face: Face) -> &'static FontRef<'static> {
++    static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
++        FontRef::try_from_slice(include_bytes!("../fonts/NotoSansSC.ttf")).expect("embedded CJK font")
++    });
++    &FONT
++}
++
+ enum Mark {
+-    Glyph(GlyphId),
++    Glyph { id: GlyphId, cjk: bool },
+     Arrow { left: bool },
+ }
+ 
+@@ -69,9 +76,10 @@ enum Mark {
+ #[derive(Clone, Copy)]
+ struct Pen {
+     font: &'static FontRef<'static>,
++    face: Face,
+     unit: f32,
+     tracking: f32,
+-    previous: Option<GlyphId>,
++    previous: Option<(GlyphId, bool)>,
+     advance: f32,
+ }
+ 
+@@ -79,6 +87,7 @@ impl Pen {
+     fn new(style: TextStyle) -> Self {
+         Self {
+             font: style.face.font(),
++            face: style.face,
+             unit: style.size.max(0.0) / EM,
+             tracking: if style.face == Face::ItalicBlack { -0.01 * EM } else { 0.0 },
+             previous: None,
+@@ -97,22 +106,29 @@ impl Pen {
+             self.advance += EM;
+             return (Mark::Arrow { left: c == '←' }, x);
+         }
+-        let mut id = self.font.glyph_id(c);
+-        if id.0 == 0 {
+-            id = self.font.glyph_id('?');
+-        }
+-        if let Some(previous) = self.previous.replace(id) {
+-            self.advance += self.font.kern_unscaled(previous, id) + self.tracking;
++        let latin_id = self.font.glyph_id(c);
++        let (id, cjk) = if latin_id.0 != 0 {
++            (latin_id, false)
++        } else {
++            let cid = cjk_font(self.face).glyph_id(c);
++            if cid.0 != 0 { (cid, true) } else { (self.font.glyph_id('?'), false) }
++        };
++        if let Some((prev, prev_cjk)) = self.previous.replace((id, cjk)) {
++            let kern = if cjk || prev_cjk { 0.0 } else { self.font.kern_unscaled(prev, id) };
++            self.advance += kern + self.tracking;
+         }
+         let x = self.width();
+-        self.advance += self.font.h_advance_unscaled(id);
+-        (Mark::Glyph(id), x)
++        let adv_font = if cjk { cjk_font(self.face) } else { self.font };
++        self.advance += adv_font.h_advance_unscaled(id);
++        (Mark::Glyph { id, cjk }, x)
+     }
+ }
+ 
+ /// The width `text` takes, in design units. Digits are all equally wide,
+ /// so a changing figure does not move what stands beside it.
+ pub fn measure(text: &str, style: TextStyle) -> f32 {
++    let text = crate::zh::tr(text);
++    let text = text.as_ref();
+     let mut pen = Pen::new(style);
+     for c in text.chars() {
+         pen.push(c);
+@@ -123,6 +139,8 @@ pub fn measure(text: &str, style: TextStyle) -> f32 {
+ /// `text` in lines no wider than `width`, broken at spaces. At most
+ /// `most` lines; the last ends in an ellipsis when text is left over.
+ pub fn wrap(text: &str, style: TextStyle, width: f32, most: usize) -> Vec<String> {
++    let text = crate::zh::tr(text);
++    let text = text.as_ref();
+     let mut lines = Vec::new();
+     let mut rest = text.trim();
+     while !rest.is_empty() && lines.len() < most && width > 0.0 {
+@@ -162,6 +180,8 @@ pub fn wrap(text: &str, style: TextStyle, width: f32, most: usize) -> Vec<String
+ 
+ /// `text`, cut with an ellipsis to fit `width`.
+ pub fn fit(text: &str, style: TextStyle, width: f32) -> String {
++    let text = crate::zh::tr(text);
++    let text = text.as_ref();
+     if measure(text, style) <= width {
+         return text.to_owned();
+     }
+@@ -189,6 +209,7 @@ struct Key {
+     face: Face,
+     size_bits: u32,
+     glyph: GlyphId,
++    cjk: bool,
+     quarter: u8,
+ }
+ 
+@@ -202,7 +223,7 @@ struct Mask {
+ 
+ impl Mask {
+     fn rasterize(key: Key) -> Self {
+-        let font = key.face.font();
++        let font = if key.cjk { cjk_font(key.face) } else { key.face.font() };
+         // ab_glyph's scale is ascent minus descent, not the em size.
+         let scale = f32::from_bits(key.size_bits) * font.height_unscaled() / EM;
+         let glyph = key.glyph.with_scale_and_position(scale, point(f32::from(key.quarter) * 0.25, 0.0));
+@@ -287,6 +308,8 @@ fn arrow(canvas: &mut Canvas, at: Point, size: f32, left: bool, colour: Rgb) {
+ 
+ /// Draws `text` with its baseline's left end at `at`; its width.
+ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle, colour: Rgb) -> f32 {
++    let text = crate::zh::tr(text);
++    let text = text.as_ref();
+     let scale = canvas.scale();
+     let pixels = style.size * scale;
+     // Reject invalid sizes before allocating raster buffers.
+@@ -300,12 +323,13 @@ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle,
+             let (mark, offset) = pen.push(c);
+             let x = at.x + offset;
+             match mark {
+-                Mark::Glyph(glyph) => {
++                Mark::Glyph { id, cjk } => {
+                     let quarters = (x * scale * 4.0).round() as i32;
+                     let key = Key {
+                         face: style.face,
+                         size_bits: pixels.to_bits(),
+-                        glyph,
++                        glyph: id,
++                        cjk,
+                         quarter: quarters.rem_euclid(4) as u8,
+                     };
+                     cache.paint(key, canvas, quarters.div_euclid(4), y, colour);

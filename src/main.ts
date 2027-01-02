@@ -2509,7 +2509,7 @@ async function init() {
     document.getElementById("ver-badge")!.textContent = `v${ver}`;
     setupReleaseNotesModal(ver);
   } catch {
-    setupReleaseNotesModal("0.4.24");
+    setupReleaseNotesModal("0.4.25");
   }
 
   try {

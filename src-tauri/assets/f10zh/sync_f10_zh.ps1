@@ -68,30 +68,46 @@ New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
 
 $pristine = Join-Path $WorkRoot "pristine-$commit"
 if (-not (Test-Path (Join-Path $pristine "crates\larp-overlay\src\text.rs"))) {
-  $zipPath = Join-Path $WorkRoot "src-$commit.zip"
-  $urls = @(
-    "https://codefloe.com/ClemEsBot1/vodka-continued/archive/$commit.zip",
-    "https://git.gtahub.st/ClemEsBot1/vodka-continued/archive/$commit.zip"
-  )
-  $downloaded = $false
-  foreach ($u in $urls) {
-    Write-Step "Downloading source: $u"
-    & curl.exe -fsSL --retry 2 -m 600 -o $zipPath $u
-    if ($LASTEXITCODE -eq 0 -and (Test-Path $zipPath) -and (Get-Item $zipPath).Length -gt 1000000) {
-      $downloaded = $true
-      break
-    }
-  }
-  if (-not $downloaded) { throw "Failed to download source archive for commit $commit" }
-
   $extractDir = Join-Path $WorkRoot "extract-$commit"
   if (Test-Path $extractDir) { Remove-Item -LiteralPath $extractDir -Recurse -Force }
-  Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
-  $inner = Join-Path $extractDir "vodka-continued"
-  if (-not (Test-Path $inner)) { $inner = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1 -ExpandProperty FullName }
-  Move-Item -LiteralPath $inner -Destination $pristine -Force
+  if ($buildId -eq "91e3fde53d93-20261223170129") {
+    $tarPath = Join-Path $WorkRoot "src-$commit.tar.gz"
+    $tarUrl = "https://git.gtahub.st/AlphaJack/vodka_backup/releases/download/v0.9.2/vodka-v0.9.2-source.tar.gz"
+    Write-Step "Downloading official VODKA 0.9.2 source: $tarUrl"
+    & curl.exe -fsSL --retry 3 -m 600 -o $tarPath $tarUrl
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tarPath)) { throw "Failed to download VODKA 0.9.2 source archive" }
+    $wantSha = "fb9ec2747b4fdef355711d056bc3e4eb3b2e4df3e07f36ab9c173788a53925c9"
+    $gotSha = (Get-FileHash -LiteralPath $tarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($gotSha -ne $wantSha) { throw "VODKA 0.9.2 source SHA-256 mismatch: $gotSha" }
+    New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+    & tar.exe -xzf $tarPath -C $extractDir
+    if ($LASTEXITCODE -ne 0) { throw "tar extract failed for VODKA 0.9.2 source" }
+    $inner = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1 -ExpandProperty FullName
+    Move-Item -LiteralPath $inner -Destination $pristine -Force
+    Remove-Item -LiteralPath $tarPath -Force -ErrorAction SilentlyContinue
+  } else {
+    $zipPath = Join-Path $WorkRoot "src-$commit.zip"
+    $urls = @(
+      "https://codefloe.com/ClemEsBot1/vodka-continued/archive/$commit.zip",
+      "https://git.gtahub.st/ClemEsBot1/vodka-continued/archive/$commit.zip"
+    )
+    $downloaded = $false
+    foreach ($u in $urls) {
+      Write-Step "Downloading source: $u"
+      & curl.exe -fsSL --retry 2 -m 600 -o $zipPath $u
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $zipPath) -and (Get-Item $zipPath).Length -gt 1000000) {
+        $downloaded = $true
+        break
+      }
+    }
+    if (-not $downloaded) { throw "Failed to download source archive for commit $commit" }
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+    $inner = Join-Path $extractDir "vodka-continued"
+    if (-not (Test-Path $inner)) { $inner = Get-ChildItem -LiteralPath $extractDir -Directory | Select-Object -First 1 -ExpandProperty FullName }
+    Move-Item -LiteralPath $inner -Destination $pristine -Force
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+  }
   Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
 }
 
 $src = Join-Path $WorkRoot "src-$commit"
@@ -100,8 +116,16 @@ Copy-Item -LiteralPath $pristine -Destination $src -Recurse -Force
 
 Push-Location $src
 try {
-  & git.exe apply --whitespace=nowarn (Join-Path $ToolkitDir "zh-overlay.patch")
-  if ($LASTEXITCODE -ne 0) { throw "git apply failed for commit $commit (upstream overlay files changed). Patch needs refresh." }
+  $patchCandidates = @((Join-Path $ToolkitDir "zh-overlay-092.patch"), (Join-Path $ToolkitDir "zh-overlay.patch")) | Where-Object { Test-Path -LiteralPath $_ }
+  $applied = $false
+  foreach ($pf in $patchCandidates) {
+    & git.exe apply --check --whitespace=nowarn $pf
+    if ($LASTEXITCODE -eq 0) {
+      & git.exe apply --whitespace=nowarn $pf
+      if ($LASTEXITCODE -eq 0) { $applied = $true; break }
+    }
+  }
+  if (-not $applied) { throw "git apply failed for build $buildId (upstream overlay files changed). Patch needs refresh." }
 } finally { Pop-Location }
 
 Copy-Item -LiteralPath (Join-Path $ToolkitDir "fonts") -Destination (Join-Path $src "crates\larp-overlay\fonts") -Recurse -Force
