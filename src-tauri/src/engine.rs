@@ -475,6 +475,66 @@ fn apply_mode_to_mods(raw: &Value, mode: &str) -> Value {
     }
 }
 
+pub fn is_cnf_root(path: &Path) -> bool {
+    !path.join("cnf.exe").is_file() && path.join("bin").join("cnf.exe").is_file()
+}
+
+pub fn is_cnf_target(path: &Path) -> bool {
+    path.join("cnf.exe").is_file()
+}
+
+pub fn normalize_mod_target(path: &Path) -> PathBuf {
+    if !is_cnf_root(path) {
+        return path.to_path_buf();
+    }
+    let bin = path.join("bin");
+    let st_old = path.join(STATE_FILE);
+    let st_new = bin.join(STATE_FILE);
+    if st_old.is_file() && !st_new.exists() {
+        let _ = fs::rename(&st_old, &st_new);
+    }
+    let cache_old = path.join(".mod-pack-cache");
+    let cache_new = bin.join(".mod-pack-cache");
+    if cache_old.is_dir() && !cache_new.exists() {
+        let _ = fs::rename(&cache_old, &cache_new);
+    }
+    bin
+}
+
+pub fn apply_cnf_to_mods(raw: &Value) -> Value {
+    match raw.as_array() {
+        Some(arr) => Value::Array(arr.iter().map(|m| {
+            let mut e = m.clone();
+            if v_str(&e, "id") == "jf-pc-native-controls" {
+                if let Some(obj) = e.as_object_mut() {
+                    obj.insert("dest_dir".into(), json!("plugins"));
+                    obj.insert("moves".into(), json!([{"from": "plugins/native_input.dll", "to": "plugins/native_input.asi"}]));
+                    obj.insert("detect".into(), json!(["plugins/native_input.asi"]));
+                    obj.insert("ini".into(), json!({"plugins/native-input/native-input.ini": {"Language": "zh-Hans"}}));
+                    obj.insert("preserve".into(), json!(["plugins/native-input/native-input.ini", "plugins/native-input/native-bindings.ini", "plugins/native-input/bindings.ini"]));
+                    if let Some(rules) = obj.get("local_rules").and_then(|r| r.as_array()).cloned() {
+                        let fixed: Vec<Value> = rules.into_iter().map(|mut r| {
+                            if let Some(ro) = r.as_object_mut() {
+                                ro.insert("path".into(), json!("plugins/native_input.asi"));
+                            }
+                            r
+                        }).collect();
+                        obj.insert("local_rules".into(), Value::Array(fixed));
+                    }
+                    obj.insert("installer_note".into(), json!("CNF 专用：自动安装到 bin/plugins/native_input.asi（由 VISE 作为插件加载），并预写简体中文 Language=zh-Hans。菜单键 F2；不要与 TrueKeys 同时启用。"));
+                }
+            }
+            e
+        }).collect()),
+        None => raw.clone(),
+    }
+}
+
+pub fn entries_for_target_mode(raw: &Value, mode: &str, target: &Path) -> Value {
+    let mode_applied = apply_mode_to_mods(raw, mode);
+    if is_cnf_target(target) { apply_cnf_to_mods(&mode_applied) } else { mode_applied }
+}
+
 fn install_one(
     orig_entry: &Value,
     target: &Path,
@@ -1138,7 +1198,7 @@ pub fn run_uninstall_sync(
     log: &dyn Fn(String),
     framework_mode: &str,
 ) -> (usize, usize, String) {
-    let raw_mods = apply_mode_to_mods(manifest.get("mods").unwrap_or(&Value::Null), framework_mode);
+    let raw_mods = entries_for_target_mode(manifest.get("mods").unwrap_or(&Value::Null), framework_mode, target);
     let mods = order_mods(&raw_mods);
     let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
     let mut state = crate::config::load_state(target);
@@ -1321,7 +1381,10 @@ pub fn run_install_sync(
     log: &dyn Fn(String),
     framework_mode: &str,
 ) -> (usize, usize, String) {
-    let raw_mods = apply_mode_to_mods(manifest.get("mods").unwrap_or(&Value::Null), framework_mode);
+    if is_cnf_target(target) {
+        log(format!("[目录] 识别到 CNF 运行器：安装根目录为 {}（插件放 plugins/，文件覆盖放 mods/）", target.display()));
+    }
+    let raw_mods = entries_for_target_mode(manifest.get("mods").unwrap_or(&Value::Null), framework_mode, target);
     let mods = order_mods(&raw_mods);
     let expanded_ids = expand_required_ids(&mods, ids, log);
     let only: HashSet<String> = expanded_ids.into_iter().collect();
@@ -1644,5 +1707,43 @@ mod integration_tests {
 
         let _ = fs::remove_dir_all(r"C:\work\sandbox-bhm-test");
         println!("SANDBOX E2E TEST PASSED AND CLEANED");
+    }
+
+    #[test]
+    fn cnf_target_normalization_and_native_controls_mapping() {
+        let root = std::env::temp_dir().join(format!("bhm-cnf-norm-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/cnf.exe"), b"cnf").unwrap();
+        assert!(is_cnf_root(&root));
+        assert!(!is_cnf_target(&root));
+        assert_eq!(normalize_mod_target(&root), root.join("bin"));
+        assert!(is_cnf_target(&normalize_mod_target(&root)));
+        assert_eq!(normalize_mod_target(&root.join("bin")), root.join("bin"));
+
+        let other = root.join("vodka-continued");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(normalize_mod_target(&other), other);
+
+        let raw = json!([{
+            "id": "jf-pc-native-controls",
+            "type": "zip",
+            "strip_root": "mods",
+            "dest_dir": "mods",
+            "only": ["native_input.dll"],
+            "detect": ["mods/native_input.dll"],
+            "local_rules": [{"kind": "sha_map", "path": "mods/native_input.dll", "map": {"abc": "v1.6.0"}}],
+            "ini": {"mods/native-input/native-input.ini": {"Language": "zh-Hans"}}
+        }]);
+        let adapted = apply_cnf_to_mods(&raw);
+        let e = &adapted.as_array().unwrap()[0];
+        assert_eq!(v_str(e, "dest_dir"), "plugins");
+        assert_eq!(v_str(&e["moves"][0], "from"), "plugins/native_input.dll");
+        assert_eq!(v_str(&e["moves"][0], "to"), "plugins/native_input.asi");
+        assert_eq!(e["detect"][0].as_str().unwrap(), "plugins/native_input.asi");
+        assert_eq!(e["local_rules"][0]["path"].as_str().unwrap(), "plugins/native_input.asi");
+        assert_eq!(v_str(&e["ini"]["plugins/native-input/native-input.ini"], "Language"), "zh-Hans");
+        assert_eq!(v_str(&e["ini"]["mods/native-input/native-input.ini"], "Language"), "");
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -238,8 +238,9 @@ pub(crate) fn do_scan(current_target: &str) -> Vec<TargetCandidate> {
         let p = PathBuf::from(cur_trim);
         if p.is_dir() {
             if let Some((exe, _, _)) = inspect_dir(&p) {
-                direct_seen.insert(p.to_string_lossy().to_lowercase());
-                out.push((p, exe, "当前设置".to_string()));
+                let tp = crate::engine::normalize_mod_target(&p);
+                direct_seen.insert(tp.to_string_lossy().to_lowercase());
+                out.push((tp, exe, "当前设置".to_string()));
             }
         }
     }
@@ -361,11 +362,13 @@ pub(crate) fn do_scan(current_target: &str) -> Vec<TargetCandidate> {
         inspected += 1;
 
         if let Some((exe, hv, _)) = inspect_dir(&dir) {
-            if cand_keys.insert(key) {
+            let tp = crate::engine::normalize_mod_target(&dir);
+            let tkey = tp.to_string_lossy().to_lowercase();
+            if cand_keys.insert(tkey) {
                 candidates.push(TargetCandidate {
-                    path: dir.to_string_lossy().trim_end_matches('\\').to_string(),
+                    path: tp.to_string_lossy().trim_end_matches('\\').to_string(),
                     exe_name: exe,
-                    has_vise: hv,
+                    has_vise: has_vise_marker(&tp) || hv,
                     source: src.clone(),
                 });
             }

@@ -395,7 +395,7 @@ async fn scan_local(
     let overrides = state.cfg.lock().unwrap().overrides.clone();
     let base_dir = state.base_dir.lock().unwrap().clone();
 
-    let target_path = PathBuf::from(target.trim());
+    let target_path = engine::normalize_mod_target(&PathBuf::from(target.trim()));
     let fm = framework_mode.unwrap_or_else(|| "vise".to_string());
     let (local, sources) = tokio::task::spawn_blocking(move || {
         let entries: Vec<Value> = mods
@@ -405,6 +405,11 @@ async fn scan_local(
             .iter()
             .map(|e| engine::effective_entry_for_mode(&config::effective_local_entry(e, &overrides), &fm))
             .collect();
+        let entries = if engine::is_cnf_target(&target_path) {
+            engine::apply_cnf_to_mods(&Value::Array(entries)).as_array().cloned().unwrap_or_default()
+        } else {
+            entries
+        };
         let st = config::load_state(&target_path);
         let local_map = if target_path.is_dir() {
             detect::detect_local_versions(&entries, &target_path, &st)
@@ -729,6 +734,7 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
         };
         let include_loaders = include_loaders.unwrap_or(true);
         let run = (|| {
+            let target = engine::normalize_mod_target(&PathBuf::from(target.trim())).to_string_lossy().to_string();
             let plan = cleanup::plan_cleanup(&target, include_loaders)?;
             let backup_count = cleanup::count_backup_files(&plan);
             let sample: Vec<String> = plan
@@ -792,7 +798,8 @@ async fn clear_all_mods(state: State<'_, Arc<Shared>>, target: String, dry_run: 
 #[tauri::command]
 async fn list_cleanup_backups(target: String) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
-        let items = cleanup::list_backups(&target)?;
+        let tp = engine::normalize_mod_target(&PathBuf::from(target.trim()));
+        let items = cleanup::list_backups(&tp.to_string_lossy())?;
         let arr: Vec<Value> = items
             .into_iter()
             .map(|b| json!({
@@ -821,7 +828,8 @@ async fn restore_cleanup_backup(
         return Err("当前有安装/卸载任务正在运行，请等任务完成后再恢复备份".to_string());
     }
     tokio::task::spawn_blocking(move || {
-        let out = cleanup::restore_backup(&target, &backup_name, files, overwrite)?;
+        let tp = engine::normalize_mod_target(&PathBuf::from(target.trim()));
+        let out = cleanup::restore_backup(&tp.to_string_lossy(), &backup_name, files, overwrite)?;
         Ok(json!({
             "restored": out.restored,
             "skipped": out.skipped,
@@ -864,7 +872,7 @@ async fn start_install(
     if state.busy.load(Ordering::SeqCst) {
         return Err("已有安装任务正在运行，请稍候".to_string());
     }
-    let target_path = PathBuf::from(target.trim().trim_matches('"'));
+    let target_path = engine::normalize_mod_target(&PathBuf::from(target.trim().trim_matches('"')));
     if target_path.as_os_str().is_empty() || !target_path.is_dir() {
         return Err(format!("安装目录不存在，请先在上方选择有效的启动器文件夹: {}", target_path.display()));
     }
@@ -909,13 +917,18 @@ fn is_game_running() -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq vodka-continued.exe", "/NH"])
-            .creation_flags(0x0800_0000)
-            .output();
-        if let Ok(o) = out {
-            return String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("vodka-continued.exe");
+        for img in ["vodka-continued.exe", "cnf.exe"] {
+            if let Ok(o) = std::process::Command::new("tasklist")
+                .args(["/FI", &format!("IMAGENAME eq {img}"), "/NH"])
+                .creation_flags(0x0800_0000)
+                .output()
+            {
+                if String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains(&img.to_ascii_lowercase()) {
+                    return true;
+                }
+            }
         }
+        return false;
     }
     false
 }
@@ -935,7 +948,7 @@ async fn uninstall_mods(
     if ids.is_empty() {
         return Err("请先勾选要卸载的 Mod".to_string());
     }
-    let target_path = PathBuf::from(target.trim().trim_matches('"'));
+    let target_path = engine::normalize_mod_target(&PathBuf::from(target.trim().trim_matches('"')));
     if target_path.as_os_str().is_empty() || !target_path.is_dir() {
         return Err(format!("安装目录不存在，请先选择有效目录: {}", target_path.display()));
     }
